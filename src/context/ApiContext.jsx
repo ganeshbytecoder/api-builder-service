@@ -191,6 +191,29 @@ export const ApiProvider = ({ children }) => {
     }
   };
 
+  const executeUtil = async (id, args = []) => {
+    const util = utils.find(u => u.id === id);
+    if (!util) return { error: 'Util not found' };
+
+    try {
+        const factory = new Function(util.code);
+        const fn = factory();
+        
+        if (typeof fn !== 'function') {
+             throw new Error("Utility code must return a function.");
+        }
+
+        const result = await Promise.resolve(fn(...args));
+        addLog('success', `Executed Util: ${util.name}`, { args, result }, id);
+        return result;
+
+    } catch (e) {
+        const errorRes = { error: e.message };
+        addLog('error', `Util Execution Failed: ${util.name}`, errorRes, id);
+        return errorRes;
+    }
+  };
+
   const exportData = () => {
     const data = { apis, utils, models };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data));
@@ -237,6 +260,7 @@ export const ApiProvider = ({ children }) => {
         models,
         saveUtil,
         deleteUtil,
+        executeUtil,
         saveModel,
         deleteModel
     }}>
