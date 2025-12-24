@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
 const Sidebar = ({ selection, onSelect }) => {
-  const { apis, utils, models, saveApi, saveUtil, saveModel, exportData, importData } = useApi();
+  const { apis, utils, models, dbData, saveApi, saveUtil, saveModel, createCollection, exportData, importData } = useApi();
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState('apis'); // 'apis' | 'utils' | 'models'
+  const [activeTab, setActiveTab] = useState('apis'); // 'apis' | 'utils' | 'models' | 'db'
 
   const filteredApis = apis.filter(api => 
     api.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
@@ -18,6 +18,10 @@ const Sidebar = ({ selection, onSelect }) => {
 
   const filteredModels = (models || []).filter(m => 
     m.name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+  
+  const filteredCollections = Object.keys(dbData || {}).filter(name =>
+    name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const handleCreate = () => {
@@ -35,12 +39,15 @@ const Sidebar = ({ selection, onSelect }) => {
             code: "return (data) => {\n  console.log('Util called', data);\n  return data;\n};",
             description: 'Utility description...'
         });
-    } else {
+    } else if (activeTab === 'models') {
         saveModel({
             name: 'NewModel',
             code: "class NewModel {\n  constructor(data) {\n    this.id = data.id;\n  }\n}\nreturn NewModel;",
             description: 'Data model description...'
         });
+    } else {
+        const name = prompt("Enter Collection Name:");
+        if (name) createCollection(name);
     }
   };
 
@@ -67,19 +74,23 @@ const Sidebar = ({ selection, onSelect }) => {
             <button 
                 style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'apis' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
                 onClick={() => setActiveTab('apis')}
-            >APIs</button>
+            >API</button>
             <button 
                 style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'utils' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
                 onClick={() => setActiveTab('utils')}
-            >Utils</button>
+            >FN</button>
             <button 
                 style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'models' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
                 onClick={() => setActiveTab('models')}
-            >Models</button>
+            >DTO</button>
+            <button 
+                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'db' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
+                onClick={() => setActiveTab('db')}
+            >DB</button>
         </div>
         
         <button className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }} onClick={handleCreate}>
-          <Plus size={16} /> New {activeTab === 'apis' ? 'API' : activeTab === 'utils' ? 'Util' : 'Model'}
+          <Plus size={16} /> New {activeTab === 'apis' ? 'API' : activeTab === 'utils' ? 'Util' : activeTab === 'models' ? 'Model' : 'Collection'}
         </button>
       </div>
 
@@ -156,6 +167,29 @@ const Sidebar = ({ selection, onSelect }) => {
              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontWeight: 500 }}>{model.name}</span>
               <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>DTO</span>
+            </div>
+          </div>
+        ))}
+
+        {activeTab === 'db' && filteredCollections.map(name => (
+          <div 
+            key={name}
+            onClick={() => onSelect({ type: 'db', id: name })}
+            style={{ 
+              padding: '0.75rem', 
+              borderRadius: '0.375rem', 
+              cursor: 'pointer',
+              backgroundColor: selection.id === name ? 'var(--bg-tertiary)' : 'transparent',
+              marginBottom: '0.25rem',
+              border: selection.id === name ? '1px solid var(--accent-color)' : '1px solid transparent'
+            }}
+          >
+             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontWeight: 500 }}>{name}</span>
+              <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>DB</span>
+            </div>
+             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              {dbData[name]?.length || 0} Records
             </div>
           </div>
         ))}

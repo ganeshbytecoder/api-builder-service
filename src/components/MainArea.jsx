@@ -20,7 +20,42 @@ const MainArea = ({ selection }) => {
       return <ModelDetails key={selection.id} modelId={selection.id} />;
   }
 
+  if (selection.type === 'db') {
+      return <CollectionViewer key={selection.id} collectionName={selection.id} />;
+  }
+
   return <ApiDetails key={selection.id} apiId={selection.id} />;
+};
+
+const CollectionViewer = ({ collectionName }) => {
+    const { dbData, deleteCollection } = useApi();
+    const records = dbData[collectionName] || [];
+
+    return (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+            <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>{collectionName} <span style={{fontSize: '0.875rem', fontWeight: 'normal', color: 'var(--text-secondary)'}}>({records.length} records)</span></h2>
+                <button className="btn-ghost" style={{ color: 'var(--error)' }} onClick={() => deleteCollection(collectionName)}>
+                    <Trash2 size={18} />
+                </button>
+            </div>
+            <div style={{ flex: 1, overflow: 'auto', padding: '1rem' }}>
+                {records.length === 0 ? (
+                    <p style={{ color: 'var(--text-secondary)' }}>No records found. Use <code>db.insert('{collectionName}', data)</code> in API code to add data.</p>
+                ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        {records.map((doc, idx) => (
+                            <div key={idx} className="premium-card" style={{ padding: '1rem' }}>
+                                <pre style={{ fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)', margin: 0 }}>
+                                    {JSON.stringify(doc, null, 2)}
+                                </pre>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
 };
 
 const UtilDetails = ({ utilId }) => {
@@ -356,6 +391,9 @@ const ApiDetails = ({ apiId }) => {
                </div>
                <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
                   Models: {`new models.Name()`}
+               </div>
+               <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
+                  DB: {`db.insert('coll', {})`}
                </div>
              </div>
              <textarea
