@@ -4,13 +4,13 @@ import Sidebar from './components/Sidebar';
 import { ApiProvider } from './context/ApiContext';
 
 function App() {
-  const [selectedId, setSelectedId] = useState(null);
+  const [selection, setSelection] = useState({ type: 'api', id: null });
 
   return (
     <ApiProvider>
       <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-        <Sidebar selectedId={selectedId} onSelect={setSelectedId} />
-        <MainArea selectedId={selectedId} />
+        <Sidebar selection={selection} onSelect={setSelection} />
+        <MainArea selection={selection} />
       </div>
     </ApiProvider>
   );

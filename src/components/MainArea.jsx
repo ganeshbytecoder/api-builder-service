@@ -2,16 +2,76 @@ import { Play, Save, Settings, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
-const MainArea = ({ selectedId }) => {
-  if (!selectedId) {
+const MainArea = ({ selection }) => {
+  if (!selection || !selection.id) {
     return (
       <div className="flex-center" style={{ flex: 1, flexDirection: 'column', color: 'var(--text-secondary)' }}>
         <Settings size={48} style={{ opacity: 0.2, marginBottom: '1rem' }} />
-        <p>Select an API to get started</p>
+        <p>Select an item to get started</p>
       </div>
     );
   }
-  return <ApiDetails key={selectedId} apiId={selectedId} />;
+  
+  if (selection.type === 'util') {
+      return <UtilDetails key={selection.id} utilId={selection.id} />;
+  }
+
+  return <ApiDetails key={selection.id} apiId={selection.id} />;
+};
+
+const UtilDetails = ({ utilId }) => {
+    const { utils, saveUtil, deleteUtil } = useApi();
+    const [util, setUtil] = useState(null);
+    const [isDirty, setIsDirty] = useState(false);
+
+    useEffect(() => {
+        const found = (utils || []).find(u => u.id === utilId);
+        if (found) setUtil(found);
+    }, [utils, utilId]);
+
+    const handleChange = (field, value) => {
+        setUtil(prev => ({ ...prev, [field]: value }));
+        setIsDirty(true);
+    };
+
+    const handleSave = () => {
+        saveUtil(util);
+        setIsDirty(false);
+    };
+
+    if (!util) return <div>Loading...</div>;
+
+    return (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+            <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ flex: 1 }}>
+                    <input 
+                        type="text" 
+                        value={util.name} 
+                        onChange={(e) => handleChange('name', e.target.value)}
+                        style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 'bold', width: '100%', padding: 0 }} 
+                    />
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button className="btn-primary" onClick={handleSave} disabled={!isDirty} style={{ opacity: isDirty ? 1 : 0.5 }}>
+                        <Save size={16} style={{ marginRight: '0.25rem' }} /> Save
+                    </button>
+                    <button className="btn-ghost" style={{ color: 'var(--error)' }} onClick={() => deleteUtil(util.id)}>
+                        <Trash2 size={18} />
+                    </button>
+                </div>
+            </div>
+            
+            <div style={{ flex: 1, padding: '1rem', display: 'flex', flexDirection: 'column' }}>
+                <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Utility Function (must return a function)</p>
+                <textarea
+                    value={util.code}
+                    onChange={(e) => handleChange('code', e.target.value)}
+                    style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }}
+                />
+            </div>
+        </div>
+    );
 };
 
 const ApiDetails = ({ apiId }) => {
@@ -78,7 +138,7 @@ const ApiDetails = ({ apiId }) => {
              value={api.name} 
              onChange={(e) => handleChange('name', e.target.value)}
              style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 'bold', width: '100%', padding: 0 }} 
-          />
+           />
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button className="btn-primary" onClick={handleSave} disabled={!isDirty} style={{ opacity: isDirty ? 1 : 0.5 }}>
@@ -116,7 +176,6 @@ const ApiDetails = ({ apiId }) => {
             <div className="premium-card" style={{ padding: '1rem' }}>
               <h3>Request Data</h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Body and Headers would be configured here.</p>
-              {/* Placeholder for Request Body/Headers input */}
             </div>
             <button className="btn-primary" onClick={handleTest} disabled={loading} style={{ alignSelf: 'flex-start' }}>
               <Play size={16} style={{ marginRight: '0.25rem' }} /> {loading ? 'Running...' : 'Send Request'}
@@ -140,6 +199,9 @@ const ApiDetails = ({ apiId }) => {
         {activeTab === 'code' && (
            <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
              <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Service Function (Node.js/JS style)</p>
+             <div className="badge" style={{ alignSelf: 'flex-start', marginBottom: '0.5rem', background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
+                Available: {`utils.fnName(args)`}
+             </div>
              <textarea
                value={api.serviceCode}
                onChange={(e) => handleChange('serviceCode', e.target.value)}

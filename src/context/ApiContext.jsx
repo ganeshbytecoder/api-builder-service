@@ -17,6 +17,11 @@ export const ApiProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [utils, setUtils] = useState(() => {
+    const saved = localStorage.getItem('api-builder-utils');
+    return saved ? JSON.parse(saved) : [];
+  });
+
   // Persist Data
   useEffect(() => {
     localStorage.setItem('api-builder-data', JSON.stringify(apis));
@@ -25,6 +30,10 @@ export const ApiProvider = ({ children }) => {
   useEffect(() => {
     localStorage.setItem('api-builder-logs', JSON.stringify(logs));
   }, [logs]);
+
+  useEffect(() => {
+    localStorage.setItem('api-builder-utils', JSON.stringify(utils));
+  }, [utils]);
 
   const addLog = (type, message, details = null, apiId = null) => {
     const newLog = {
@@ -61,11 +70,47 @@ export const ApiProvider = ({ children }) => {
     addLog('info', `Deleted API: ${api ? api.name : id}`);
   };
 
+  const saveUtil = (utilData) => {
+    if (utilData.id) {
+        setUtils(prev => prev.map(u => u.id === utilData.id ? { ...u, ...utilData, updatedAt: new Date().toISOString() } : u));
+        addLog('info', `Updated Util: ${utilData.name}`);
+    } else {
+        const newUtil = {
+            id: uuidv4(),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            ...utilData
+        };
+        setUtils(prev => [...prev, newUtil]);
+        addLog('success', `Created Util: ${utilData.name}`);
+    }
+  };
+
+  const deleteUtil = (id) => {
+    const util = utils.find(u => u.id === id);
+    setUtils(prev => prev.filter(u => u.id !== id));
+    addLog('info', `Deleted Util: ${util ? util.name : id}`);
+  };
+
   const executeApi = async (id, context = {}) => {
     const api = apis.find(a => a.id === id);
     if (!api) return { error: 'API not found' };
 
     try {
+        // Prepare context with utilities
+        const utilsMap = {};
+        utils.forEach(u => {
+            try {
+                // Utilities are expected to return the function itself or an object of functions
+                // Example: "return (arg) => { ... }"
+                const factory = new Function(u.code);
+                utilsMap[u.name] = factory();
+            } catch (err) {
+                console.error(`Failed to compile util ${u.name}`, err);
+                addLog('error', `Util Load Failed: ${u.name}`, { error: err.message }, id);
+            }
+        });
+
         // Increment stats
         setApis(prev => prev.map(a => a.id === id ? {
             ...a,
@@ -85,7 +130,7 @@ export const ApiProvider = ({ children }) => {
             }
         `);
         
-        const result = await Promise.resolve(func(context));
+        const result = await Promise.resolve(func({ ...context, utils: utilsMap }));
         
         if (result && result.error) {
              addLog('error', `Execution failed: ${api.name}`, result, id);
@@ -103,7 +148,8 @@ export const ApiProvider = ({ children }) => {
   };
 
   const exportData = () => {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(apis));
+    const data = { apis, utils };
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data));
     const downloadAnchorNode = document.createElement('a');
     downloadAnchorNode.setAttribute("href",     dataStr);
     downloadAnchorNode.setAttribute("download", "api_builder_backup.json");
@@ -117,9 +163,13 @@ export const ApiProvider = ({ children }) => {
     try {
         const data = JSON.parse(jsonString);
         if (Array.isArray(data)) {
+            // Legacy format check (just APIs)
             setApis(data);
-            addLog('success', 'Imported API Data successfully');
-            alert('Import successful!');
+            addLog('success', 'Imported API Data (Legacy)');
+        } else if (data.apis || data.utils) {
+            if (data.apis) setApis(data.apis);
+            if (data.utils) setUtils(data.utils);
+            addLog('success', 'Imported Data successfully');
         } else {
             throw new Error('Invalid format');
         }
@@ -137,7 +187,10 @@ export const ApiProvider = ({ children }) => {
         deleteApi,
         executeApi,
         exportData,
-        importData
+        importData,
+        utils,
+        saveUtil,
+        deleteUtil
     }}>
         {children}
     </ApiContext.Provider>

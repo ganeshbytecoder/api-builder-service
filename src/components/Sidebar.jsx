@@ -2,23 +2,36 @@ import { Activity, Database, FileJson, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
-const Sidebar = ({ selectedId, onSelect }) => {
-  const { apis, saveApi, deleteApi, exportData, importData } = useApi();
+const Sidebar = ({ selection, onSelect }) => {
+  const { apis, utils, saveApi, saveUtil, exportData, importData } = useApi();
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeTab, setActiveTab] = useState('apis'); // 'apis' | 'utils'
 
   const filteredApis = apis.filter(api => 
     api.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
     api.path.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const filteredUtils = (utils || []).filter(u => 
+    u.name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
   const handleCreate = () => {
-    saveApi({
-      name: 'New API',
-      method: 'GET',
-      path: '/new-endpoint',
-      description: 'Description here...',
-      serviceCode: "return { status: 200, body: { message: 'Hello World' } };"
-    });
+    if (activeTab === 'apis') {
+        saveApi({
+            name: 'New API',
+            method: 'GET',
+            path: '/new-endpoint',
+            description: 'Description here...',
+            serviceCode: "return { status: 200, body: { message: 'Hello World' } };"
+        });
+    } else {
+        saveUtil({
+            name: 'newUtil',
+            code: "return (data) => {\n  console.log('Util called', data);\n  return data;\n};",
+            description: 'Utility description...'
+        });
+    }
   };
 
   const handleFileUpload = (e) => {
@@ -38,9 +51,21 @@ const Sidebar = ({ selectedId, onSelect }) => {
           </div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>API Builder</h2>
         </div>
+
+        {/* Tabs */}
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.25rem', borderRadius: '0.375rem' }}>
+            <button 
+                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'apis' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.875rem' }}
+                onClick={() => setActiveTab('apis')}
+            >APIs</button>
+            <button 
+                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'utils' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.875rem' }}
+                onClick={() => setActiveTab('utils')}
+            >Utils</button>
+        </div>
         
         <button className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }} onClick={handleCreate}>
-          <Plus size={16} /> New API
+          <Plus size={16} /> New {activeTab === 'apis' ? 'API' : 'Util'}
         </button>
       </div>
 
@@ -49,7 +74,7 @@ const Sidebar = ({ selectedId, onSelect }) => {
           <Search size={14} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
           <input 
             type="text" 
-            placeholder="Search APIs..." 
+            placeholder={`Search ${activeTab}...`}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{ width: '100%', paddingLeft: '2.25rem' }} 
@@ -58,17 +83,17 @@ const Sidebar = ({ selectedId, onSelect }) => {
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-        {filteredApis.map(api => (
+        {activeTab === 'apis' && filteredApis.map(api => (
           <div 
             key={api.id}
-            onClick={() => onSelect(api.id)}
+            onClick={() => onSelect({ type: 'api', id: api.id })}
             style={{ 
               padding: '0.75rem', 
               borderRadius: '0.375rem', 
               cursor: 'pointer',
-              backgroundColor: selectedId === api.id ? 'var(--bg-tertiary)' : 'transparent',
+              backgroundColor: selection.id === api.id ? 'var(--bg-tertiary)' : 'transparent',
               marginBottom: '0.25rem',
-              border: selectedId === api.id ? '1px solid var(--accent-color)' : '1px solid transparent'
+              border: selection.id === api.id ? '1px solid var(--accent-color)' : '1px solid transparent'
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
@@ -77,7 +102,26 @@ const Sidebar = ({ selectedId, onSelect }) => {
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '150px' }}>{api.path}</span>
-              <span>{api.stats?.calls || 0} calls</span>
+            </div>
+          </div>
+        ))}
+
+        {activeTab === 'utils' && filteredUtils.map(util => (
+          <div 
+            key={util.id}
+            onClick={() => onSelect({ type: 'util', id: util.id })}
+            style={{ 
+              padding: '0.75rem', 
+              borderRadius: '0.375rem', 
+              cursor: 'pointer',
+              backgroundColor: selection.id === util.id ? 'var(--bg-tertiary)' : 'transparent',
+              marginBottom: '0.25rem',
+              border: selection.id === util.id ? '1px solid var(--accent-color)' : '1px solid transparent'
+            }}
+          >
+             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontWeight: 500 }}>{util.name}</span>
+              <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>FN</span>
             </div>
           </div>
         ))}
