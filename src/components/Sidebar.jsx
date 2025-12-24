@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
 const Sidebar = ({ selection, onSelect }) => {
-  const { apis, utils, saveApi, saveUtil, exportData, importData } = useApi();
+  const { apis, utils, models, saveApi, saveUtil, saveModel, exportData, importData } = useApi();
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState('apis'); // 'apis' | 'utils'
+  const [activeTab, setActiveTab] = useState('apis'); // 'apis' | 'utils' | 'models'
 
   const filteredApis = apis.filter(api => 
     api.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
@@ -14,6 +14,10 @@ const Sidebar = ({ selection, onSelect }) => {
 
   const filteredUtils = (utils || []).filter(u => 
     u.name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const filteredModels = (models || []).filter(m => 
+    m.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const handleCreate = () => {
@@ -25,11 +29,17 @@ const Sidebar = ({ selection, onSelect }) => {
             description: 'Description here...',
             serviceCode: "return { status: 200, body: { message: 'Hello World' } };"
         });
-    } else {
+    } else if (activeTab === 'utils') {
         saveUtil({
             name: 'newUtil',
             code: "return (data) => {\n  console.log('Util called', data);\n  return data;\n};",
             description: 'Utility description...'
+        });
+    } else {
+        saveModel({
+            name: 'NewModel',
+            code: "class NewModel {\n  constructor(data) {\n    this.id = data.id;\n  }\n}\nreturn NewModel;",
+            description: 'Data model description...'
         });
     }
   };
@@ -55,17 +65,21 @@ const Sidebar = ({ selection, onSelect }) => {
         {/* Tabs */}
         <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.25rem', borderRadius: '0.375rem' }}>
             <button 
-                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'apis' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.875rem' }}
+                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'apis' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
                 onClick={() => setActiveTab('apis')}
             >APIs</button>
             <button 
-                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'utils' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.875rem' }}
+                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'utils' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
                 onClick={() => setActiveTab('utils')}
             >Utils</button>
+            <button 
+                style={{ flex: 1, padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: activeTab === 'models' ? 'var(--bg-primary)' : 'transparent', fontSize: '0.75rem', fontWeight: 500 }}
+                onClick={() => setActiveTab('models')}
+            >Models</button>
         </div>
         
         <button className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }} onClick={handleCreate}>
-          <Plus size={16} /> New {activeTab === 'apis' ? 'API' : 'Util'}
+          <Plus size={16} /> New {activeTab === 'apis' ? 'API' : activeTab === 'utils' ? 'Util' : 'Model'}
         </button>
       </div>
 
@@ -122,6 +136,26 @@ const Sidebar = ({ selection, onSelect }) => {
              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontWeight: 500 }}>{util.name}</span>
               <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>FN</span>
+            </div>
+          </div>
+        ))}
+
+        {activeTab === 'models' && filteredModels.map(model => (
+          <div 
+            key={model.id}
+            onClick={() => onSelect({ type: 'model', id: model.id })}
+            style={{ 
+              padding: '0.75rem', 
+              borderRadius: '0.375rem', 
+              cursor: 'pointer',
+              backgroundColor: selection.id === model.id ? 'var(--bg-tertiary)' : 'transparent',
+              marginBottom: '0.25rem',
+              border: selection.id === model.id ? '1px solid var(--accent-color)' : '1px solid transparent'
+            }}
+          >
+             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontWeight: 500 }}>{model.name}</span>
+              <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>DTO</span>
             </div>
           </div>
         ))}

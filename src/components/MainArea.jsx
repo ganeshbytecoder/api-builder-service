@@ -16,6 +16,10 @@ const MainArea = ({ selection }) => {
       return <UtilDetails key={selection.id} utilId={selection.id} />;
   }
 
+  if (selection.type === 'model') {
+      return <ModelDetails key={selection.id} modelId={selection.id} />;
+  }
+
   return <ApiDetails key={selection.id} apiId={selection.id} />;
 };
 
@@ -66,6 +70,61 @@ const UtilDetails = ({ utilId }) => {
                 <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Utility Function (must return a function)</p>
                 <textarea
                     value={util.code}
+                    onChange={(e) => handleChange('code', e.target.value)}
+                    style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }}
+                />
+            </div>
+        </div>
+    );
+};
+
+const ModelDetails = ({ modelId }) => {
+    const { models, saveModel, deleteModel } = useApi();
+    const [model, setModel] = useState(null);
+    const [isDirty, setIsDirty] = useState(false);
+
+    useEffect(() => {
+        const found = (models || []).find(m => m.id === modelId);
+        if (found) setModel(found);
+    }, [models, modelId]);
+
+    const handleChange = (field, value) => {
+        setModel(prev => ({ ...prev, [field]: value }));
+        setIsDirty(true);
+    };
+
+    const handleSave = () => {
+        saveModel(model);
+        setIsDirty(false);
+    };
+
+    if (!model) return <div>Loading...</div>;
+
+    return (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+            <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ flex: 1 }}>
+                    <input 
+                        type="text" 
+                        value={model.name} 
+                        onChange={(e) => handleChange('name', e.target.value)}
+                        style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 'bold', width: '100%', padding: 0 }} 
+                    />
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button className="btn-primary" onClick={handleSave} disabled={!isDirty} style={{ opacity: isDirty ? 1 : 0.5 }}>
+                        <Save size={16} style={{ marginRight: '0.25rem' }} /> Save
+                    </button>
+                    <button className="btn-ghost" style={{ color: 'var(--error)' }} onClick={() => deleteModel(model.id)}>
+                        <Trash2 size={18} />
+                    </button>
+                </div>
+            </div>
+            
+            <div style={{ flex: 1, padding: '1rem', display: 'flex', flexDirection: 'column' }}>
+                <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Model Definition (return a Class or Object)</p>
+                <textarea
+                    value={model.code}
                     onChange={(e) => handleChange('code', e.target.value)}
                     style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }}
                 />
@@ -199,8 +258,13 @@ const ApiDetails = ({ apiId }) => {
         {activeTab === 'code' && (
            <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
              <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Service Function (Node.js/JS style)</p>
-             <div className="badge" style={{ alignSelf: 'flex-start', marginBottom: '0.5rem', background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
-                Available: {`utils.fnName(args)`}
+             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
+               <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
+                  Utils: {`utils.fnName()`}
+               </div>
+               <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
+                  Models: {`new models.Name()`}
+               </div>
              </div>
              <textarea
                value={api.serviceCode}

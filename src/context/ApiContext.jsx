@@ -22,6 +22,11 @@ export const ApiProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [models, setModels] = useState(() => {
+    const saved = localStorage.getItem('api-builder-models');
+    return saved ? JSON.parse(saved) : [];
+  });
+
   // Persist Data
   useEffect(() => {
     localStorage.setItem('api-builder-data', JSON.stringify(apis));
@@ -34,6 +39,10 @@ export const ApiProvider = ({ children }) => {
   useEffect(() => {
     localStorage.setItem('api-builder-utils', JSON.stringify(utils));
   }, [utils]);
+
+  useEffect(() => {
+    localStorage.setItem('api-builder-models', JSON.stringify(models));
+  }, [models]);
 
   const addLog = (type, message, details = null, apiId = null) => {
     const newLog = {
@@ -92,6 +101,28 @@ export const ApiProvider = ({ children }) => {
     addLog('info', `Deleted Util: ${util ? util.name : id}`);
   };
 
+  const saveModel = (modelData) => {
+    if (modelData.id) {
+        setModels(prev => prev.map(m => m.id === modelData.id ? { ...m, ...modelData, updatedAt: new Date().toISOString() } : m));
+        addLog('info', `Updated Model: ${modelData.name}`);
+    } else {
+        const newModel = {
+            id: uuidv4(),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            ...modelData
+        };
+        setModels(prev => [...prev, newModel]);
+        addLog('success', `Created Model: ${modelData.name}`);
+    }
+  };
+
+  const deleteModel = (id) => {
+    const model = models.find(m => m.id === id);
+    setModels(prev => prev.filter(m => m.id !== id));
+    addLog('info', `Deleted Model: ${model ? model.name : id}`);
+  };
+
   const executeApi = async (id, context = {}) => {
     const api = apis.find(a => a.id === id);
     if (!api) return { error: 'API not found' };
@@ -108,6 +139,19 @@ export const ApiProvider = ({ children }) => {
             } catch (err) {
                 console.error(`Failed to compile util ${u.name}`, err);
                 addLog('error', `Util Load Failed: ${u.name}`, { error: err.message }, id);
+            }
+        });
+
+        const modelsMap = {};
+        models.forEach(m => {
+            try {
+                // Models are expected to return a Class or Object
+                // Example: "return class User { ... }"
+                const factory = new Function(m.code);
+                modelsMap[m.name] = factory();
+            } catch (err) {
+                console.error(`Failed to compile model ${m.name}`, err);
+                addLog('error', `Model Load Failed: ${m.name}`, { error: err.message }, id);
             }
         });
 
@@ -130,7 +174,7 @@ export const ApiProvider = ({ children }) => {
             }
         `);
         
-        const result = await Promise.resolve(func({ ...context, utils: utilsMap }));
+        const result = await Promise.resolve(func({ ...context, utils: utilsMap, models: modelsMap }));
         
         if (result && result.error) {
              addLog('error', `Execution failed: ${api.name}`, result, id);
@@ -148,7 +192,7 @@ export const ApiProvider = ({ children }) => {
   };
 
   const exportData = () => {
-    const data = { apis, utils };
+    const data = { apis, utils, models };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data));
     const downloadAnchorNode = document.createElement('a');
     downloadAnchorNode.setAttribute("href",     dataStr);
@@ -166,9 +210,10 @@ export const ApiProvider = ({ children }) => {
             // Legacy format check (just APIs)
             setApis(data);
             addLog('success', 'Imported API Data (Legacy)');
-        } else if (data.apis || data.utils) {
+        } else if (data.apis || data.utils || data.models) {
             if (data.apis) setApis(data.apis);
             if (data.utils) setUtils(data.utils);
+            if (data.models) setModels(data.models);
             addLog('success', 'Imported Data successfully');
         } else {
             throw new Error('Invalid format');
@@ -189,8 +234,11 @@ export const ApiProvider = ({ children }) => {
         exportData,
         importData,
         utils,
+        models,
         saveUtil,
-        deleteUtil
+        deleteUtil,
+        saveModel,
+        deleteModel
     }}>
         {children}
     </ApiContext.Provider>
