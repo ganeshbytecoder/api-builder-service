@@ -32,6 +32,11 @@ export const ApiProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : {};
   });
 
+  const [databases, setDatabases] = useState(() => {
+    const saved = localStorage.getItem('api-builder-databases');
+    return saved ? JSON.parse(saved) : [];
+  });
+
   // Persist Data
   useEffect(() => {
     localStorage.setItem('api-builder-data', JSON.stringify(apis));
@@ -52,6 +57,10 @@ export const ApiProvider = ({ children }) => {
   useEffect(() => {
     localStorage.setItem('api-builder-db', JSON.stringify(dbData));
   }, [dbData]);
+
+  useEffect(() => {
+    localStorage.setItem('api-builder-databases', JSON.stringify(databases));
+  }, [databases]);
 
   const addLog = (type, message, details = null, apiId = null) => {
     const newLog = {
@@ -144,6 +153,29 @@ export const ApiProvider = ({ children }) => {
     addLog('info', `Deleted Collection: ${name}`);
   };
 
+  const saveDatabase = (dbData) => {
+    if (dbData.id) {
+        setDatabases(prev => prev.map(d => d.id === dbData.id ? { ...d, ...dbData, updatedAt: new Date().toISOString() } : d));
+        addLog('info', `Updated DB Service: ${dbData.name}`);
+    } else {
+        const newDb = {
+            id: uuidv4(),
+            type: 'mock', // default type
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            ...dbData
+        };
+        setDatabases(prev => [...prev, newDb]);
+        addLog('success', `Created Database: ${dbData.name}`);
+    }
+  };
+
+  const deleteDatabase = (id) => {
+    const db = databases.find(d => d.id === id);
+    setDatabases(prev => prev.filter(d => d.id !== id));
+    addLog('info', `Deleted Database: ${db ? db.name : id}`);
+  };
+
   const executeApi = async (id, context = {}) => {
     const api = apis.find(a => a.id === id);
     if (!api) return { error: 'API not found' };
@@ -201,8 +233,6 @@ export const ApiProvider = ({ children }) => {
         const modelsMap = {};
         models.forEach(m => {
             try {
-                // Models factories might want access to db? unlikely but possible.
-                // For now, let's keep models pure or just passed in context if needed.
                 const factory = new Function(m.code);
                 modelsMap[m.name] = factory();
             } catch (err) {
@@ -211,19 +241,45 @@ export const ApiProvider = ({ children }) => {
             }
         });
 
-        // 3. Load Utils (Inject DB and Models)
+        // 3. Load DB Connections (ORM)
+        const dbsMap = {};
+        databases.forEach(d => {
+            try {
+                // DB Connection: "return class UserDB { constructor(driver) { ... } }"
+                const factory = new Function(d.code);
+                const ClassDef = factory();
+                
+                // Determine driver based on type
+                let driver = null;
+                if (d.type === 'mock') {
+                    driver = dbInterface;
+                } else {
+                    // Future: Add other drivers (postgres, mysql, etc.)
+                    // driver = new PostgresClient(d.config);
+                    console.warn(`Driver for type ${d.type} not implemented`);
+                }
+
+                dbsMap[d.name] = new ClassDef(driver);
+            } catch (err) {
+                console.error(`Failed to compile db ${d.name}`, err);
+                addLog('error', `DB Load Failed: ${d.name}`, { error: err.message }, id);
+            }
+        });
+
+        // 4. Load Utils (Inject DB, Models, DBS)
         const utilsMap = {};
         utils.forEach(u => {
-            try {
+             try {
                 // Inject db and models into Util factory scope
                 // Util code: "return (args) => { db.find(...) }"
-                const factory = new Function('db', 'models', u.code);
-                utilsMap[u.name] = factory(dbInterface, modelsMap);
+                // We pass dbs as well so utils use Repos
+                const factory = new Function('db', 'models', 'dbs', u.code);
+                utilsMap[u.name] = factory(dbInterface, modelsMap, dbsMap);
             } catch (err) {
                 console.error(`Failed to compile util ${u.name}`, err);
                 addLog('error', `Util Load Failed: ${u.name}`, { error: err.message }, id);
             }
-        });
+        }); 
 
         // Increment stats
         setApis(prev => prev.map(a => a.id === id ? {
@@ -234,9 +290,9 @@ export const ApiProvider = ({ children }) => {
             }
         } : a));
 
-        // 4. Exec API
+        // 5. Exec API
         const func = new Function('context', `
-            const { utils, models, db } = context;
+            const { utils, models, db, dbs } = context;
             try {
                 ${api.serviceCode}
             } catch (e) {
@@ -244,7 +300,7 @@ export const ApiProvider = ({ children }) => {
             }
         `);
         
-        const result = await Promise.resolve(func({ ...context, utils: utilsMap, models: modelsMap, db: dbInterface }));
+        const result = await Promise.resolve(func({ ...context, utils: utilsMap, models: modelsMap, db: dbInterface, dbs: dbsMap }));
         
         if (dbDirty) {
             setDbData(localDb);
@@ -354,8 +410,91 @@ export const ApiProvider = ({ children }) => {
     }
   };
 
+  const executeDbServiceMethod = async (dbId, method, args = []) => {
+    const dbService = databases.find(d => d.id === dbId);
+    if (!dbService) return { error: 'DB Service not found' };
+
+    try {
+        let localDb = JSON.parse(JSON.stringify(dbData));
+        let dbDirty = false;
+
+        const dbInterface = {
+            insert: (collection, doc) => {
+                if (!localDb[collection]) localDb[collection] = [];
+                const newDoc = { _id: uuidv4(), ...doc, createdAt: new Date().toISOString() };
+                localDb[collection].push(newDoc);
+                dbDirty = true;
+                return newDoc;
+            },
+            find: (collection, query = {}) => {
+                if (!localDb[collection]) return [];
+                return localDb[collection].filter(item => {
+                    return Object.keys(query).every(key => item[key] === query[key]);
+                });
+            },
+            findOne: (collection, query = {}) => {
+                if (!localDb[collection]) return null;
+                return localDb[collection].find(item => {
+                    return Object.keys(query).every(key => item[key] === query[key]);
+                });
+            },
+            update: (collection, query, update) => {
+                 if (!localDb[collection]) return 0;
+                 let count = 0;
+                 localDb[collection] = localDb[collection].map(item => {
+                    if (Object.keys(query).every(key => item[key] === query[key])) {
+                        count++;
+                        return { ...item, ...update, updatedAt: new Date().toISOString() };
+                    }
+                    return item;
+                 });
+                 if (count > 0) dbDirty = true;
+                 return count;
+            },
+            remove: (collection, query) => {
+                if (!localDb[collection]) return 0;
+                const initialLen = localDb[collection].length;
+                localDb[collection] = localDb[collection].filter(item => {
+                    return !Object.keys(query).every(key => item[key] === query[key]);
+                });
+                if (localDb[collection].length !== initialLen) dbDirty = true;
+                return initialLen - localDb[collection].length;
+            }
+        };
+
+        const factory = new Function(dbService.code);
+        const ClassDef = factory();
+        
+        // Determine driver based on type
+        let driver = null;
+        if (dbService.type === 'mock') {
+             driver = dbInterface;
+        }
+
+        const instance = new ClassDef(driver);
+
+        if (typeof instance[method] !== 'function') {
+            throw new Error(`Method ${method} not found on ${dbService.name}`);
+        }
+
+        const result = await Promise.resolve(instance[method](...args));
+
+        if (dbDirty) {
+            setDbData(localDb);
+        }
+
+        addLog('success', `Executed DB Method: ${dbService.name}.${method}`, { args, result }, dbId);
+        return result;
+
+    } catch (e) {
+         const errorRes = { error: e.message };
+        addLog('error', `DB Method Execution Failed: ${dbService.name}.${method}`, errorRes, dbId);
+        return errorRes;
+    }
+  };
+
   const exportData = () => {
-    const data = { apis, utils, models, dbData };
+    const data = { apis, utils, models, dbData, databases };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data));
     const downloadAnchorNode = document.createElement('a');
     downloadAnchorNode.setAttribute("href",     dataStr);
@@ -373,11 +512,12 @@ export const ApiProvider = ({ children }) => {
             // Legacy format check (just APIs)
             setApis(data);
             addLog('success', 'Imported API Data (Legacy)');
-        } else if (data.apis || data.utils || data.models || data.dbData) {
+        } else if (data.apis || data.utils || data.models || data.dbData || data.databases) {
             if (data.apis) setApis(data.apis);
             if (data.utils) setUtils(data.utils);
             if (data.models) setModels(data.models);
             if (data.dbData) setDbData(data.dbData);
+            if (data.databases) setDatabases(data.databases);
             addLog('success', 'Imported Data successfully');
         } else {
             throw new Error('Invalid format');
@@ -406,7 +546,11 @@ export const ApiProvider = ({ children }) => {
         deleteModel,
         dbData,
         createCollection,
-        deleteCollection
+        deleteCollection,
+        databases,
+        saveDatabase,
+        deleteDatabase,
+        executeDbServiceMethod
     }}>
         {children}
     </ApiContext.Provider>

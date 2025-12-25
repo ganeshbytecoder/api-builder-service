@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
 const Sidebar = ({ selection, onSelect }) => {
-  const { apis, utils, models, dbData, saveApi, saveUtil, saveModel, createCollection, exportData, importData } = useApi();
+  const { apis, utils, models, dbData, databases, saveApi, saveUtil, saveModel, saveDatabase, createCollection, exportData, importData } = useApi();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState('apis'); // 'apis' | 'utils' | 'models' | 'db'
 
@@ -18,6 +18,10 @@ const Sidebar = ({ selection, onSelect }) => {
 
   const filteredModels = (models || []).filter(m => 
     m.name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+  
+  const filteredDatabases = (databases || []).filter(d =>
+    d.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
   
   const filteredCollections = Object.keys(dbData || {}).filter(name =>
@@ -46,8 +50,12 @@ const Sidebar = ({ selection, onSelect }) => {
             description: 'Data model description...'
         });
     } else {
-        const name = prompt("Enter Collection Name:");
-        if (name) createCollection(name);
+        saveDatabase({
+            name: 'NewDatabase',
+            type: 'mock',
+            code: "class NewDatabase {\n  constructor(driver) {\n    this.db = driver;\n  }\n\n  // Example of ORM method\n  saveUser(user) {\n    // For Mock DB, driver is the internal dbInterface\n    return this.db.insert('users', user);\n  }\n}\nreturn NewDatabase;",
+            description: 'My Database Logic'
+        });
     }
   };
 
@@ -171,25 +179,25 @@ const Sidebar = ({ selection, onSelect }) => {
           </div>
         ))}
 
-        {activeTab === 'db' && filteredCollections.map(name => (
+        {activeTab === 'db' && filteredDatabases.map(db => (
           <div 
-            key={name}
-            onClick={() => onSelect({ type: 'db', id: name })}
+            key={db.id}
+            onClick={() => onSelect({ type: 'db', id: db.id })}
             style={{ 
               padding: '0.75rem', 
               borderRadius: '0.375rem', 
               cursor: 'pointer',
-              backgroundColor: selection.id === name ? 'var(--bg-tertiary)' : 'transparent',
+              backgroundColor: selection.id === db.id ? 'var(--bg-tertiary)' : 'transparent',
               marginBottom: '0.25rem',
-              border: selection.id === name ? '1px solid var(--accent-color)' : '1px solid transparent'
+              border: selection.id === db.id ? '1px solid var(--accent-color)' : '1px solid transparent'
             }}
           >
              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 500 }}>{name}</span>
-              <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>DB</span>
+              <span style={{ fontWeight: 500 }}>{db.name}</span>
+              <span className="badge" style={{ backgroundColor: 'var(--bg-tertiary)' }}>{db.type || 'MOCK'}</span>
             </div>
              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-              {dbData[name]?.length || 0} Records
+                 {db.type === 'mock' ? 'Internal Mock DB' : 'External Connection'}
             </div>
           </div>
         ))}
