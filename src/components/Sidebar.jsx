@@ -112,6 +112,34 @@ return (action, payload) => {
         return payload.startsWith('mock-jwt-token');
     }
 };`;
+          } else if (type === 'whatsapp') {
+               newUtil.code = `// WhatsApp Mock
+return async (to, message) => {
+    console.log(\`[WhatsApp] Sending to \${to}: \${message}\`);
+    db.insert('whatsapp_logs', { to, message, timestamp: new Date(), status: 'sent' });
+    return { success: true, messageId: 'wa-' + Date.now() };
+};`;
+          } else if (type === 'sms') {
+               newUtil.code = `// SMS Mock
+return async (to, message) => {
+    console.log(\`[SMS] Sending to \${to}: \${message}\`);
+    db.insert('sms_logs', { to, message, timestamp: new Date(), status: 'sent' });
+    return { success: true, messageId: 'sms-' + Date.now() };
+};`;
+          } else if (type === 'email') {
+               newUtil.code = `// Email Mock
+return async (to, subject, body) => {
+    console.log(\`[Email] Sending to \${to}: \${subject}\`);
+    db.insert('email_logs', { to, subject, body, timestamp: new Date(), status: 'sent' });
+    return { success: true, messageId: 'email-' + Date.now() };
+};`;
+          } else if (type === 'push') {
+               newUtil.code = `// Push Notification Mock
+return async (userId, title, body) => {
+    console.log(\`[Push] Sending to \${userId}: \${title}\`);
+    db.insert('push_logs', { userId, title, body, timestamp: new Date(), status: 'sent' });
+    return { success: true, messageId: 'push-' + Date.now() };
+};`;
           } else {
               newUtil.code = `return (data) => {\n  console.log('Util called', data);\n  return data;\n};`;
           }

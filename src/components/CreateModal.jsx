@@ -1,4 +1,4 @@
-import { Activity, Cloud, Code, Cpu, Database, Globe, Key, Signal, X, Zap } from 'lucide-react';
+import { Activity, Bell, Cloud, Code, Cpu, Database, Globe, Key, Mail, MessageCircle, MessageSquare, Signal, X, Zap } from 'lucide-react';
 
 const CreateModal = ({ isOpen, onClose, onSelect, mode = 'api' }) => {
   if (!isOpen) return null;
@@ -17,6 +17,10 @@ const CreateModal = ({ isOpen, onClose, onSelect, mode = 'api' }) => {
     { type: 'kafka', label: 'Kafka', icon: Zap, description: 'Message Pub/Sub', color: '#f59e0b' },
     { type: 'http-client', label: 'HTTP Client', icon: Globe, description: 'External API Requests', color: '#10b981' },
     { type: 'jwt', label: 'JWT Auth', icon: Key, description: 'Token Sign/Verify', color: '#8b5cf6' },
+    { type: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, description: 'Send WhatsApp Msg', color: '#25D366' },
+    { type: 'sms', label: 'SMS', icon: MessageSquare, description: 'Send SMS Msg', color: '#34b7f1' },
+    { type: 'email', label: 'Email', icon: Mail, description: 'Send Email', color: '#ea4335' },
+    { type: 'push', label: 'Push Notif', icon: Bell, description: 'Send Push Notification', color: '#facc15' },
     { type: 'custom', label: 'Custom FN', icon: Code, description: 'Custom Logic', color: '#64748b' },
   ];
 
