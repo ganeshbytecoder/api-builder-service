@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
+import { executeSql } from '../utils/sqlEngine';
 
 const ApiContext = createContext();
 
@@ -493,6 +494,28 @@ export const ApiProvider = ({ children }) => {
     }
   };
 
+  const runSql = (query) => {
+      // Execute against current dbData state
+      // Note: This modifies dbData in place if INSERT/UPDATE, so we need to set state
+      // We'll operate on a clone
+      const localDb = JSON.parse(JSON.stringify(dbData));
+      const result = executeSql(query, localDb);
+      
+      // If result is array (SELECT), no state change
+      // If result has 'message' (INSERT/UPDATE/DELETE), state changed (maybe)
+      // Check if localDb is different? Or just set it if not SELECT
+      
+      const q = query.trim().toLowerCase();
+      if (q.startsWith('insert') || q.startsWith('update') || q.startsWith('delete')) {
+          setDbData(localDb);
+          addLog('success', 'SQL Executed', { query });
+      } else {
+          addLog('info', 'SQL Query', { query });
+      }
+      
+      return result;
+  };
+
   const exportData = () => {
     const data = { apis, utils, models, dbData, databases };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data));
@@ -550,7 +573,8 @@ export const ApiProvider = ({ children }) => {
         databases,
         saveDatabase,
         deleteDatabase,
-        executeDbServiceMethod
+        executeDbServiceMethod,
+        runSql
     }}>
         {children}
     </ApiContext.Provider>

@@ -28,14 +28,19 @@ const MainArea = ({ selection }) => {
 };
 
 const DbDetails = ({ dbId }) => {
-    const { databases, saveDatabase, deleteDatabase, executeDbServiceMethod, logs, dbData } = useApi();
+    const { databases, saveDatabase, deleteDatabase, executeDbServiceMethod, logs, dbData, runSql } = useApi();
     const [db, setDb] = useState(null);
     const [isDirty, setIsDirty] = useState(false);
-    const [activeTab, setActiveTab] = useState('logic'); // logic | data | test | logs | settings
+    const [activeTab, setActiveTab] = useState('explorer'); // explorer | logic | test | logs | settings
     const [testMethod, setTestMethod] = useState('');
     const [testArgs, setTestArgs] = useState('[]');
     const [response, setResponse] = useState(null);
     const [loading, setLoading] = useState(false);
+    
+    // Explorer State
+    const [sqlQuery, setSqlQuery] = useState('SELECT * FROM users');
+    const [queryResult, setQueryResult] = useState(null);
+    const [queryError, setQueryError] = useState(null);
 
     useEffect(() => {
         const found = (databases || []).find(d => d.id === dbId);
@@ -44,6 +49,11 @@ const DbDetails = ({ dbId }) => {
 
     const handleChange = (field, value) => {
         setDb(prev => ({ ...prev, [field]: value }));
+        setIsDirty(true);
+    };
+    
+    const handleConfigChange = (field, value) => {
+        setDb(prev => ({ ...prev, config: { ...(prev.config || {}), [field]: value } }));
         setIsDirty(true);
     };
 
@@ -65,10 +75,36 @@ const DbDetails = ({ dbId }) => {
             setLoading(false);
         }
     };
+    
+    // Run SQL (Postgres/MySQL mode) or Shell (Mongo)
+    const handleRunQuery = () => {
+        setQueryError(null);
+        setQueryResult(null);
+        
+        // Mock DB = SQL Engine
+        if (db.type === 'mock' || db.type === 'postgres' || db.type === 'mysql') {
+            const res = runSql(sqlQuery);
+            if (res.error) {
+                setQueryError(res.error);
+            } else {
+                setQueryResult(res);
+            }
+        } else {
+            setQueryError("Query engine not implemented for this type yet.");
+        }
+    };
 
     if (!db) return <div>Loading...</div>;
 
     const collections = Object.keys(dbData || {});
+
+    // Helper to get columns from result
+    const getColumns = (data) => {
+        if (Array.isArray(data) && data.length > 0) {
+            return Object.keys(data[0]);
+        }
+        return [];
+    };
 
     return (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -87,6 +123,13 @@ const DbDetails = ({ dbId }) => {
                     />
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
+                     {/* Show Config Summary snippet if relevant */}
+                     {(db.type !== 'mock') && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginRight: '1rem', textAlign: 'right' }}>
+                            <div>{db.config?.host || 'localhost'}:{db.config?.port}</div>
+                            <div>{db.config?.user}</div>
+                        </div>
+                     )}
                     <button className="btn-primary" onClick={handleSave} disabled={!isDirty} style={{ opacity: isDirty ? 1 : 0.5 }}>
                         <Save size={16} style={{ marginRight: '0.25rem' }} /> Save
                     </button>
@@ -98,18 +141,16 @@ const DbDetails = ({ dbId }) => {
 
             {/* Tabs */}
             <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0 1rem', display: 'flex', gap: '1rem' }}>
-                {['logic', 'data', 'test', 'logs', 'settings'].map(tab => (
+                {['explorer', 'logic', 'test', 'logs', 'settings'].map(tab => (
                 <button
                     key={tab}
                     onClick={() => setActiveTab(tab)}
-                    disabled={tab === 'data' && db.type !== 'mock'}
                     style={{ 
                     padding: '0.75rem 0', 
                     borderBottom: activeTab === tab ? '2px solid var(--accent-color)' : '2px solid transparent',
-                    color: activeTab === tab ? 'var(--accent-color)' : (tab === 'data' && db.type !== 'mock' ? 'var(--text-disabled)' : 'var(--text-secondary)'),
+                    color: activeTab === tab ? 'var(--accent-color)' : 'var(--text-secondary)',
                     textTransform: 'capitalize',
-                    fontWeight: 500,
-                    cursor: (tab === 'data' && db.type !== 'mock') ? 'not-allowed' : 'pointer'
+                    fontWeight: 500
                     }}
                 >
                     {tab}
@@ -117,12 +158,100 @@ const DbDetails = ({ dbId }) => {
                 ))}
             </div>
             
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+                 {/* EXPLORER TAB (pgAdmin style) */}
+                 {activeTab === 'explorer' && (
+                    <div style={{ display: 'flex', height: '100%' }}>
+                        {/* Sidebar: Schema */}
+                        <div style={{ width: '220px', borderRight: '1px solid var(--border-color)', overflowY: 'auto', backgroundColor: 'var(--bg-secondary)' }}>
+                            <div style={{ padding: '0.75rem', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>SCHEMAS / TABLES</div>
+                            {collections.length === 0 && <div style={{ padding: '0 0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No tables</div>}
+                            {collections.map(c => (
+                                <div 
+                                    key={c}
+                                    style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}
+                                    className="hover-bg"
+                                    onClick={() => setSqlQuery(`SELECT * FROM ${c}`)}
+                                >
+                                    <span style={{opacity: 0.5}}>📄</span> {c}
+                                </div>
+                            ))}
+                        </div>
+                        
+                        {/* Main: Query & Grid */}
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+                            {/* Top: Query Editor */}
+                            <div style={{ height: '40%', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
+                                <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'var(--bg-secondary)' }}>
+                                    <span style={{ fontWeight: 600, fontSize: '0.8rem' }}>QUERY EDITOR (SQL)</span>
+                                    <button className="btn-primary" style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem' }} onClick={handleRunQuery}>
+                                        <Play size={14} style={{ marginRight: '0.25rem' }} /> Run
+                                    </button>
+                                </div>
+                                <textarea
+                                    value={sqlQuery}
+                                    onChange={(e) => setSqlQuery(e.target.value)}
+                                    placeholder="SELECT * FROM table..."
+                                    style={{ flex: 1, padding: '1rem', fontFamily: 'monospace', fontSize: '0.9rem', border: 'none', resize: 'none' }}
+                                />
+                            </div>
+                            
+                            {/* Bottom: Results */}
+                            <div style={{ flex: 1, overflow: 'auto', padding: '0', display: 'flex', flexDirection: 'column' }}>
+                                {queryError && (
+                                    <div style={{ padding: '1rem', color: 'var(--error)', backgroundColor: 'rgba(239, 68, 68, 0.1)' }}>
+                                        ERROR: {queryError}
+                                    </div>
+                                )}
+                                
+                                {queryResult && (
+                                    <>
+                                        {queryResult.message ? (
+                                             <div style={{ padding: '1rem', color: 'var(--success)' }}>
+                                                {queryResult.message}
+                                                {queryResult.row && <pre>{JSON.stringify(queryResult.row, null, 2)}</pre>}
+                                             </div>
+                                        ) : (
+                                            /* Data Grid */
+                                            Array.isArray(queryResult) && (
+                                                <div style={{ minWidth: '100%', width: 'fit-content' }}>
+                                                    <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: '0.85rem' }}>
+                                                        <thead style={{ backgroundColor: 'var(--bg-secondary)', position: 'sticky', top: 0 }}>
+                                                            <tr>
+                                                                {getColumns(queryResult).map(col => (
+                                                                    <th key={col} style={{ padding: '0.5rem 1rem', textAlign: 'left', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>{col}</th>
+                                                                ))}
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {queryResult.map((row, i) => (
+                                                                <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                                                    {getColumns(queryResult).map(col => (
+                                                                        <td key={col} style={{ padding: '0.5rem 1rem', whiteSpace: 'nowrap', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                                            {typeof row[col] === 'object' ? JSON.stringify(row[col]) : String(row[col])}
+                                                                        </td>
+                                                                    ))}
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                    {queryResult.length === 0 && <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>0 rows returned</div>}
+                                                </div>
+                                            )
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+            
+                {/* LOGIC TAB */}
                 {activeTab === 'logic' && (
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', padding: '1rem' }}>
                         <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
                            ORM Class Definition. 
-                           {db.type === 'mock' ? ' `constructor(driver)` receives internal Mock DB.' : ' `constructor(driver)` receives connection for this type.'}
+                           {db.type === 'mock' ? ' Internal Mock engine.' : ` Driver available: ${db.type}Client`}
                         </p>
                         <textarea
                             value={db.code}
@@ -132,44 +261,11 @@ const DbDetails = ({ dbId }) => {
                     </div>
                 )}
 
-                 {activeTab === 'data' && db.type === 'mock' && (
-                    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                        <h3 style={{ marginBottom: '1rem' }}>Data Explorer</h3>
-                        <div style={{ display: 'flex', gap: '1rem', flex: 1, overflow: 'hidden' }}>
-                            <div style={{ width: '200px', borderRight: '1px solid var(--border-color)', overflowY: 'auto' }}>
-                                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>COLLECTIONS</div>
-                                {collections.map(c => (
-                                    <div 
-                                        key={c} 
-                                        style={{ padding: '0.5rem', cursor: 'pointer', borderRadius: '0.25rem', background: 'var(--bg-tertiary)', marginBottom: '0.25rem' }}
-                                        onClick={() => setTestMethod(`Collection: ${c}`)} // Hacky way to store selection state locally if we wanted
-                                        // But for now, let's just render all of them stacked or use a simplified view
-                                    >
-                                        {c} ({dbData[c].length})
-                                    </div>
-                                ))}
-                                {collections.length === 0 && <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>No collections yet.</span>}
-                            </div>
-                            <div style={{ flex: 1, overflowY: 'auto' }}>
-                                {collections.map(c => (
-                                    <div key={c} style={{ marginBottom: '2rem' }}>
-                                        <h4 style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.25rem', marginBottom: '0.5rem' }}>{c}</h4>
-                                        {dbData[c].map((doc, i) => (
-                                            <div key={i} className="premium-card" style={{ padding: '0.5rem', marginBottom: '0.5rem' }}>
-                                                <pre style={{ fontSize: '0.75rem', margin: 0, color: 'var(--text-secondary)' }}>{JSON.stringify(doc, null, 2)}</pre>
-                                            </div>
-                                        ))}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                )}
-
+                {/* TEST TAB */}
                 {activeTab === 'test' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '1rem' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '1rem', padding: '1rem' }}>
                     <div className="premium-card" style={{ padding: '1rem' }}>
-                      <h3>Test Method</h3>
+                      <h3>Test ORM Method</h3>
                       <input 
                         type="text" 
                         placeholder="Method Name (e.g. saveUser)"
@@ -192,13 +288,7 @@ const DbDetails = ({ dbId }) => {
                     </button>
                     {response && (
                       <div className="premium-card" style={{ padding: '1rem', flex: 1, overflow: 'auto' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                           <h4>Response</h4>
-                           <span className={`badge ${response.error ? 'badge-delete' : 'badge-post'}`}>
-                             {response.error ? 'ERR' : 'OK'}
-                           </span>
-                        </div>
-                        <pre style={{ fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
+                         <pre style={{ fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
                           {JSON.stringify(response, null, 2)}
                         </pre>
                       </div>
@@ -206,39 +296,57 @@ const DbDetails = ({ dbId }) => {
                   </div>
                 )}
 
-                {activeTab === 'logs' && (
-                  <div>
-                    <h3>Activity Logs</h3>
-                    {logs.filter(l => l.apiId === db.id).map(log => (
-                      <div key={log.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0' }}>
-                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                           <span className={`badge badge-${log.type === 'error' ? 'delete' : log.type === 'success' ? 'post' : 'get'}`}>{log.type}</span>
-                           <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                         </div>
-                         <p style={{ marginTop: '0.25rem' }}>{log.message}</p>
-                         {log.details && <pre style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{JSON.stringify(log.details)}</pre>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
+                {/* SETTINGS TAB */}
                 {activeTab === 'settings' && (
-                    <div className="premium-card" style={{ padding: '1rem' }}>
-                        <div style={{ marginBottom: '1rem' }}>
-                            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500 }}>Database Type</label>
+                    <div className="premium-card" style={{ margin: '1rem', padding: '1rem' }}>
+                        <div style={{ marginBottom: '1.5rem' }}>
+                            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>Database Type</label>
                             <select 
                                 value={db.type || 'mock'} 
                                 onChange={(e) => handleChange('type', e.target.value)}
-                                style={{ width: '100%', padding: '0.5rem' }}
+                                style={{ width: '100%', padding: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
                             >
-                                <option value="mock">Mock DB (Internal)</option>
-                                <option value="postgres">PostgreSQL (Coming Soon)</option>
-                                <option value="mongo">MongoDB (Coming Soon)</option>
+                                <option value="mock">Mock DB (Internal / SQL Simulator)</option>
+                                <option value="postgres">PostgreSQL</option>
+                                <option value="mysql">MySQL</option>
+                                <option value="mongo">MongoDB</option>
+                                <option value="redis">Redis</option>
+                                <option value="cassandra">Cassandra</option>
                             </select>
-                            <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                                Changing type might require updating your Logic code to use the new driver structure.
-                            </p>
                         </div>
+                        
+                        {(db.type !== 'mock') && (
+                            <>
+                                <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                                    <div style={{ flex: 3 }}>
+                                        <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Host</label>
+                                        <input type="text" value={db.config?.host || ''} onChange={(e) => handleConfigChange('host', e.target.value)} placeholder="localhost" style={{ width: '100%', padding: '0.5rem' }} />
+                                    </div>
+                                    <div style={{ flex: 1 }}>
+                                        <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Port</label>
+                                        <input type="text" value={db.config?.port || ''} onChange={(e) => handleConfigChange('port', e.target.value)} placeholder="5432" style={{ width: '100%', padding: '0.5rem' }} />
+                                    </div>
+                                </div>
+                                <div style={{ marginBottom: '1rem' }}>
+                                    <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Database Name</label>
+                                    <input type="text" value={db.config?.dbName || ''} onChange={(e) => handleConfigChange('dbName', e.target.value)} placeholder="my_db" style={{ width: '100%', padding: '0.5rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                                    <div style={{ flex: 1 }}>
+                                        <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem' }}>User</label>
+                                        <input type="text" value={db.config?.user || ''} onChange={(e) => handleConfigChange('user', e.target.value)} placeholder="root" style={{ width: '100%', padding: '0.5rem' }} />
+                                    </div>
+                                    <div style={{ flex: 1 }}>
+                                        <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Password</label>
+                                        <input type="password" value={db.config?.pass || ''} onChange={(e) => handleConfigChange('pass', e.target.value)} placeholder="***" style={{ width: '100%', padding: '0.5rem' }} />
+                                    </div>
+                                </div>
+                                
+                                <div className="badge badge-error" style={{ display: 'inline-block', marginTop: '1rem' }}>
+                                    NOTE: Direct connection to {db.type} from browser is limited. This configuration will be used when we simulate the connection or use a proxy.
+                                </div>
+                            </>
+                        )}
                     </div>
                 )}
             </div>
