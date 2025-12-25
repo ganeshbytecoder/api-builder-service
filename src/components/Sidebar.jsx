@@ -1,6 +1,7 @@
 import { Activity, Database, FileJson, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../context/ApiContext';
+import CreateModal from './CreateModal';
 
 const Sidebar = ({ selection, onSelect }) => {
   const { apis, utils, models, dbData, databases, saveApi, saveUtil, saveModel, saveDatabase, createCollection, exportData, importData } = useApi();
@@ -28,15 +29,11 @@ const Sidebar = ({ selection, onSelect }) => {
     name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handleCreate = () => {
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  const handleCreateNew = () => {
     if (activeTab === 'apis') {
-        saveApi({
-            name: 'New API',
-            method: 'GET',
-            path: '/new-endpoint',
-            description: 'Description here...',
-            serviceCode: "return { status: 200, body: { message: 'Hello World' } };"
-        });
+        setIsModalOpen(true);
     } else if (activeTab === 'utils') {
         saveUtil({
             name: 'newUtil',
@@ -57,6 +54,32 @@ const Sidebar = ({ selection, onSelect }) => {
             description: 'My Database Logic'
         });
     }
+  };
+
+  const handleModalSelect = (type) => {
+      setIsModalOpen(false);
+      // Default Templates based on type
+      let newApi = {
+          name: 'New Asset',
+          type: 'rest', // internal type identifier for context
+          protocol: type,
+          method: 'GET',
+          path: '/endpoint',
+          serviceCode: '// API Logic\nreturn { message: "Hello World" };'
+      };
+
+      if (type === 'websocket') {
+          newApi.name = 'New WebSocket';
+          newApi.path = 'ws://localhost:8080';
+          newApi.serviceCode = '// WebSocket Logic\n// event: { type: "connect"|"disconnect"|"message", payload: any }\n// socket: { id: string, send: (msg) => void, join: (room) => void }\n// context: { db, models }\nreturn async (event, socket, context) => {\n  if (event.type === "connect") {\n    console.log("Client connected:", socket.id);\n    socket.send("Welcome!");\n  }\n  else if (event.type === "message") {\n    // Echo message\n    socket.send("Server received: " + event.payload);\n  }\n};';
+      } else if (type === 'graphql') {
+          newApi.name = 'New GraphQL';
+          newApi.method = 'POST';
+          newApi.path = '/graphql';
+          newApi.body = '{\n  "query": "query { hello }"\n}';
+      }
+
+      saveApi(newApi);
   };
 
   const handleFileUpload = (e) => {
@@ -97,10 +120,12 @@ const Sidebar = ({ selection, onSelect }) => {
             >DB</button>
         </div>
         
-        <button className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }} onClick={handleCreate}>
-          <Plus size={16} /> New {activeTab === 'apis' ? 'API' : activeTab === 'utils' ? 'Util' : activeTab === 'models' ? 'Model' : 'Collection'}
+        <button className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }} onClick={handleCreateNew}>
+          <Plus size={16} /> New {activeTab === 'apis' ? 'Asset' : activeTab === 'utils' ? 'Util' : activeTab === 'models' ? 'Model' : 'Collection'}
         </button>
       </div>
+
+      <CreateModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSelect={handleModalSelect} />
 
       <div style={{ padding: '0.5rem 1rem' }}>
         <div style={{ position: 'relative' }}>

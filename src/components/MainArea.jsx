@@ -1,4 +1,4 @@
-import { Play, Save, Settings, Trash2 } from 'lucide-react';
+import { Cpu, Play, Save, Settings, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
@@ -25,6 +25,73 @@ const MainArea = ({ selection }) => {
   }
 
   return <ApiDetails key={selection.id} apiId={selection.id} />;
+};
+
+const WsTestPanel = ({ api, logs, setLogs }) => {
+    const { executeWebSocketEvent } = useApi();
+    const [isConnected, setIsConnected] = useState(false);
+    const [msg, setMsg] = useState('');
+
+    const handleConnect = async () => {
+        setIsConnected(true);
+        setLogs(prev => [...prev, { dir: 'sys', msg: 'Connecting...', time: new Date() }]);
+        const res = await executeWebSocketEvent(api.id, 'connect');
+        if (res.messages) {
+            res.messages.forEach(m => setLogs(prev => [...prev, { dir: 'in', msg: m, time: new Date() }]));
+        }
+    };
+
+    const handleDisconnect = async () => {
+        const res = await executeWebSocketEvent(api.id, 'disconnect');
+        setIsConnected(false);
+        setLogs(prev => [...prev, { dir: 'sys', msg: 'Disconnected', time: new Date() }]);
+    };
+
+    const handleSend = async () => {
+        if (!msg) return;
+        setLogs(prev => [...prev, { dir: 'out', msg, time: new Date() }]);
+        
+        const res = await executeWebSocketEvent(api.id, 'message', msg);
+        if (res.messages) {
+            res.messages.forEach(m => setLogs(prev => [...prev, { dir: 'in', msg: m, time: new Date() }]));
+        }
+        setMsg('');
+    };
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '1rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  {isConnected ? (
+                      <button className="btn-ghost" style={{color: 'var(--error)'}} onClick={handleDisconnect}>Disconnect</button>
+                  ) : (
+                      <button className="btn-primary" onClick={handleConnect}>Connect Client</button>
+                  )}
+              </div>
+              <div style={{ flex: 1, border: '1px solid var(--border-color)', borderRadius: '0.375rem', backgroundColor: '#000', color: '#0f0', padding: '0.5rem', fontFamily: 'monospace', fontSize: '0.875rem', overflowY: 'auto' }}>
+                  {logs.map((l, i) => (
+                      <div key={i}>
+                          <span style={{ color: '#666' }}>[{l.time.toLocaleTimeString()}]</span> 
+                          <span style={{ color: l.dir === 'in' ? '#0f0' : l.dir === 'out' ? '#f0f' : '#fbbf24', margin: '0 0.5rem' }}>
+                              {l.dir === 'in' ? '<<' : l.dir === 'out' ? '>>' : '--'}
+                          </span>
+                          {l.msg}
+                      </div>
+                  ))}
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <input 
+                    type="text" 
+                    value={msg} 
+                    onChange={(e) => setMsg(e.target.value)} 
+                    onKeyDown={(e) => e.key === 'Enter' && handleSend()} 
+                    placeholder="Message..." 
+                    disabled={!isConnected} 
+                    style={{ flex: 1, padding: '0.5rem 1rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }} 
+                  />
+                  <button className="btn-primary" onClick={handleSend} disabled={!isConnected}>Send</button>
+              </div>
+        </div>
+    );
 };
 
 const DbDetails = ({ dbId }) => {
@@ -558,15 +625,19 @@ const ModelDetails = ({ modelId }) => {
 
 const ApiDetails = ({ apiId }) => {
   const { apis, saveApi, deleteApi, executeApi, logs } = useApi();
-  const [activeTab, setActiveTab] = useState('test');
   const [api, setApi] = useState(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [activeTab, setActiveTab] = useState('code');
   const [response, setResponse] = useState(null);
   const [loading, setLoading] = useState(false);
+  
+  // WS specific state
+  const [wsStatus, setWsStatus] = useState('disconnected');
+  const [wsLogs, setWsLogs] = useState([]);
+  const [wsMessage, setWsMessage] = useState('');
 
-  // Sync with global state
   useEffect(() => {
-    const found = apis.find(a => a.id === apiId);
+    const found = (apis || []).find(a => a.id === apiId);
     if (found) setApi(found);
   }, [apis, apiId]);
 
@@ -580,155 +651,180 @@ const ApiDetails = ({ apiId }) => {
     setIsDirty(false);
   };
 
-  const handleTest = async () => {
+  const handleRun = async () => {
     setLoading(true);
-    const res = await executeApi(api.id, {
-      // For now, empty or default test params. 
-      // Ideally we'd have a UI to input headers/body for testing.
-    });
-    setResponse(res);
-    setLoading(false);
+    setResponse(null);
+    try {
+        const res = await executeApi(api.id);
+        setResponse(res);
+    } catch (e) {
+        setResponse({ error: e.message });
+    } finally {
+        setLoading(false);
+    }
+  };
+  
+  const handleWsConnect = () => {
+      setWsStatus('connected');
+      setWsLogs(prev => [...prev, { dir: 'in', msg: 'Connected to ' + api.path, time: new Date() }]);
+  };
+  
+  const handleWsDisconnect = () => {
+      setWsStatus('disconnected');
+      setWsLogs(prev => [...prev, { dir: 'in', msg: 'Disconnected', time: new Date() }]);
+  };
+  
+  const handleWsSend = () => {
+      if (!wsMessage) return;
+      setWsLogs(prev => [...prev, { dir: 'out', msg: wsMessage, time: new Date() }]);
+      setTimeout(() => {
+          setWsLogs(prev => [...prev, { dir: 'in', msg: `Echo: ${wsMessage}`, time: new Date() }]);
+      }, 500);
+      setWsMessage('');
   };
 
   if (!api) return <div>Loading...</div>;
+  
+  const protocol = api.protocol || 'http';
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Header */}
       <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
-             <select 
-               value={api.method} 
-               onChange={(e) => handleChange('method', e.target.value)}
-               style={{ width: '100px', fontWeight: 'bold' }}
-             >
-               <option value="GET">GET</option>
-               <option value="POST">POST</option>
-               <option value="PUT">PUT</option>
-               <option value="DELETE">DELETE</option>
-             </select>
-             <input 
-               type="text" 
-               value={api.path} 
-               onChange={(e) => handleChange('path', e.target.value)}
-               style={{ flex: 1, fontFamily: 'monospace' }} 
-             />
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div style={{ padding: '0.25rem 0.5rem', borderRadius: '0.25rem', backgroundColor: 'var(--bg-tertiary)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--accent-color)' }}>
+              {protocol}
           </div>
-          <input 
-             type="text" 
-             value={api.name} 
-             onChange={(e) => handleChange('name', e.target.value)}
-             style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 'bold', width: '100%', padding: 0 }} 
-           />
+          <input type="text" value={api.name} onChange={(e) => handleChange('name', e.target.value)} style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 'bold', width: '100%', padding: 0 }} />
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button className="btn-primary" onClick={handleSave} disabled={!isDirty} style={{ opacity: isDirty ? 1 : 0.5 }}>
             <Save size={16} style={{ marginRight: '0.25rem' }} /> Save
           </button>
           <button className="btn-ghost" style={{ color: 'var(--error)' }} onClick={() => deleteApi(api.id)}>
-             <Trash2 size={18} />
+            <Trash2 size={18} />
           </button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0 1rem', display: 'flex', gap: '1rem' }}>
-        {['test', 'code', 'logs', 'settings'].map(tab => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            style={{ 
-              padding: '0.75rem 0', 
-              borderBottom: activeTab === tab ? '2px solid var(--accent-color)' : '2px solid transparent',
-              color: activeTab === tab ? 'var(--accent-color)' : 'var(--text-secondary)',
-              textTransform: 'capitalize',
-              fontWeight: 500
-            }}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* Content */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
-        {activeTab === 'test' && (
-          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '1rem' }}>
-            <div className="premium-card" style={{ padding: '1rem' }}>
-              <h3>Request Data</h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Body and Headers would be configured here.</p>
+      {protocol === 'http' && (
+          <>
+            <div style={{ padding: '1rem', display: 'flex', gap: '0.5rem' }}>
+                <select value={api.method} onChange={(e) => handleChange('method', e.target.value)} style={{ padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', fontWeight: 600 }}>
+                    {['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+                <input type="text" value={api.path} onChange={(e) => handleChange('path', e.target.value)} style={{ flex: 1, padding: '0.5rem 1rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
+                <button className="btn-primary" onClick={handleRun} disabled={loading}><Play size={16} /></button>
             </div>
-            <button className="btn-primary" onClick={handleTest} disabled={loading} style={{ alignSelf: 'flex-start' }}>
-              <Play size={16} style={{ marginRight: '0.25rem' }} /> {loading ? 'Running...' : 'Send Request'}
-            </button>
-            {response && (
-              <div className="premium-card" style={{ padding: '1rem', flex: 1, overflow: 'auto' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                   <h4>Response</h4>
-                   <span className={`badge ${response.error ? 'badge-delete' : 'badge-post'}`}>
-                     {response.status || (response.error ? 'ERR' : '200')}
-                   </span>
+            <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0 1rem', display: 'flex', gap: '1rem' }}>
+                {['code', 'test', 'logs', 'settings'].map(tab => (
+                <button key={tab} onClick={() => setActiveTab(tab)} style={{ padding: '0.75rem 0', borderBottom: activeTab === tab ? '2px solid var(--accent-color)' : '2px solid transparent', color: activeTab === tab ? 'var(--accent-color)' : 'var(--text-secondary)', textTransform: 'capitalize', fontWeight: 500 }}>
+                    {tab}
+                </button>
+                ))}
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
+                 {activeTab === 'code' && (
+                    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Service Code (return response object)</p>
+                        <textarea value={api.serviceCode || api.code} onChange={(e) => handleChange('serviceCode', e.target.value)} style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }} />
+                    </div>
+                 )}
+                 {activeTab === 'test' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '1rem' }}>
+                        <button className="btn-primary" onClick={handleRun} disabled={loading} style={{ alignSelf: 'flex-start' }}><Play size={16} style={{ marginRight: '0.25rem' }} /> Run Request</button>
+                        {response && <div className="premium-card" style={{ padding: '1rem', flex: 1, overflow: 'auto' }}><pre style={{ fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>{JSON.stringify(response, null, 2)}</pre></div>}
+                    </div>
+                 )}
+            </div>
+          </>
+      )}
+      
+      {protocol === 'websocket' && (
+          <>
+            <div style={{ padding: '1rem', display: 'flex', gap: '0.5rem' }}>
+                <span className="badge" style={{ alignSelf: 'center', backgroundColor: '#fca5a5', color: '#7f1d1d' }}>WS</span>
+                <input type="text" value={api.path} onChange={(e) => handleChange('path', e.target.value)} style={{ flex: 1, padding: '0.5rem 1rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
+            </div>
+            <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0 1rem', display: 'flex', gap: '1rem' }}>
+                {['code', 'test', 'logs', 'settings'].map(tab => (
+                <button key={tab} onClick={() => setActiveTab(tab)} style={{ padding: '0.75rem 0', borderBottom: activeTab === tab ? '2px solid var(--accent-color)' : '2px solid transparent', color: activeTab === tab ? 'var(--accent-color)' : 'var(--text-secondary)', textTransform: 'capitalize', fontWeight: 500 }}>
+                    {tab}
+                </button>
+                ))}
+            </div>
+            
+            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
+                 {/* CODE TAB */}
+                 {activeTab === 'code' && (
+                    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>WebSocket Logic (Handle connect, disconnect, message)</p>
+                        <textarea value={api.serviceCode} onChange={(e) => handleChange('serviceCode', e.target.value)} style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }} />
+                    </div>
+                 )}
+                 
+                 {/* TEST TAB */}
+                 {activeTab === 'test' && (
+                    <WsTestPanel api={api} logs={wsLogs} setLogs={setWsLogs} />
+                 )}
+                 
+                 {/* LOGS TAB */}
+                 {activeTab === 'logs' && (
+                      <div>
+                        <h3>Activity Logs</h3>
+                        {logs.filter(l => l.apiId === api.id).map(log => (
+                          <div key={log.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0' }}>
+                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                               <span className={`badge badge-${log.type === 'error' ? 'delete' : log.type === 'success' ? 'post' : 'get'}`}>{log.type}</span>
+                               <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
+                             </div>
+                             <p style={{ marginTop: '0.25rem' }}>{log.message}</p>
+                             {log.details && <pre style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{JSON.stringify(log.details)}</pre>}
+                          </div>
+                        ))}
+                      </div>
+                 )}
+                 
+                 {/* SETTINGS TAB */}
+                 {activeTab === 'settings' && (
+                    <div className="premium-card" style={{ padding: '1rem' }}>
+                        <h3>Configuration</h3>
+                        <p style={{ color: 'var(--text-secondary)' }}>WebSocket URL: {api.path}</p>
+                        <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>Handshake Headers (Coming soon)</p>
+                    </div>
+                 )}
+            </div>
+          </>
+      )}
+      
+      {protocol === 'graphql' && (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div style={{ padding: '1rem', display: 'flex', gap: '0.5rem' }}>
+                <span className="badge" style={{ alignSelf: 'center', backgroundColor: '#e879f9', color: 'white' }}>POST</span>
+                <input type="text" value={api.path} onChange={(e) => handleChange('path', e.target.value)} style={{ flex: 1, padding: '0.5rem 1rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
+                 <button className="btn-primary" onClick={handleRun} disabled={loading}><Play size={16} /></button>
+            </div>
+            <div style={{ display: 'flex', flex: 1, borderTop: '1px solid var(--border-color)' }}>
+                <div style={{ flex: 1, borderRight: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
+                     <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--border-color)', fontSize: '0.75rem', fontWeight: 600 }}>QUERY</div>
+                     <textarea value={JSON.parse(api.body || '{}').query || ''} onChange={(e) => { const body = JSON.parse(api.body || '{}'); body.query = e.target.value; handleChange('body', JSON.stringify(body, null, 2)); }} placeholder="query { ... }" style={{ flex: 1, padding: '1rem', fontFamily: 'monospace', fontSize: '0.875rem', border: 'none', resize: 'none' }} />
                 </div>
-                <pre style={{ fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-                  {JSON.stringify(response, null, 2)}
-                </pre>
-              </div>
-            )}
-          </div>
-        )}
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--border-color)', fontSize: '0.75rem', fontWeight: 600 }}>RESPONSE</div>
+                    <div style={{ flex: 1, padding: '1rem', overflow: 'auto' }}>
+                         {response ? <pre style={{ fontSize: '0.875rem', color: 'var(--text-primary)' }}>{JSON.stringify(response, null, 2)}</pre> : <div style={{ color: 'var(--text-secondary)' }}>Click Play to run query</div>}
+                    </div>
+                </div>
+            </div>
+        </div>
+      )}
 
-        {activeTab === 'code' && (
-           <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-             <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Service Function (Node.js/JS style)</p>
-             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
-               <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
-                  Utils: {`utils.fnName()`}
-               </div>
-               <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
-                  Models: {`new models.Name()`}
-               </div>
-               <div className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)' }}>
-                  DB: {`dbs.ServiceName.method()`}
-               </div>
-             </div>
-             <textarea
-               value={api.serviceCode}
-               onChange={(e) => handleChange('serviceCode', e.target.value)}
-               style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }}
-             />
-           </div>
-        )}
-
-        {activeTab === 'logs' && (
-          <div>
-            <h3>Activity Logs</h3>
-            {logs.filter(l => l.apiId === api.id).map(log => (
-              <div key={log.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0' }}>
-                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                   <span className={`badge badge-${log.type === 'error' ? 'delete' : log.type === 'success' ? 'post' : 'get'}`}>{log.type}</span>
-                   <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                 </div>
-                 <p style={{ marginTop: '0.25rem' }}>{log.message}</p>
-                 {log.details && <pre style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{JSON.stringify(log.details)}</pre>}
-              </div>
-            ))}
+      {!['http', 'websocket', 'graphql'].includes(protocol) && (
+          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', color: 'var(--text-secondary)' }}>
+              <div style={{ padding: '2rem', borderRadius: '50%', backgroundColor: 'var(--bg-tertiary)', marginBottom: '1rem' }}><Cpu size={48} /></div>
+              <h3>{protocol.toUpperCase()} Editor</h3>
+              <p>Coming Soon</p>
           </div>
-        )}
-        
-        {activeTab === 'settings' && (
-          <div className="premium-card" style={{ padding: '1rem' }}>
-             <h3>Configuration</h3>
-             <label style={{ display: 'block', marginTop: '1rem' }}>Description</label>
-             <textarea 
-               value={api.description}
-               onChange={(e) => handleChange('description', e.target.value)}
-               style={{ width: '100%', marginTop: '0.5rem' }}
-               rows={4}
-             />
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 };

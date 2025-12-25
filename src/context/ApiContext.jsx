@@ -494,6 +494,100 @@ export const ApiProvider = ({ children }) => {
     }
   };
 
+  const executeWebSocketEvent = async (apiId, eventType, payload = null) => {
+    const api = apis.find(a => a.id === apiId);
+    if (!api) return { error: 'API not found' };
+
+    try {
+        // 1. Initialize Context (DB, Models, Utils) - Reused Logic
+        // In a real app, strict duplications would be refactored into a helper
+        let localDb = JSON.parse(JSON.stringify(dbData));
+        let dbDirty = false;
+
+        const dbInterface = {
+            insert: (collection, doc) => {
+                if (!localDb[collection]) localDb[collection] = [];
+                const newDoc = { _id: uuidv4(), ...doc, createdAt: new Date().toISOString() };
+                localDb[collection].push(newDoc);
+                dbDirty = true;
+                return newDoc;
+            },
+            find: (collection, query = {}) => {
+                if (!localDb[collection]) return [];
+                return localDb[collection].filter(item => {
+                    return Object.keys(query).every(key => item[key] === query[key]);
+                });
+            },
+            findOne: (collection, query = {}) => {
+                if (!localDb[collection]) return null;
+                return localDb[collection].find(item => {
+                    return Object.keys(query).every(key => item[key] === query[key]);
+                });
+            },
+            update: (collection, query, update) => {
+                 if (!localDb[collection]) return 0;
+                 let count = 0;
+                 localDb[collection] = localDb[collection].map(item => {
+                    if (Object.keys(query).every(key => item[key] === query[key])) {
+                        count++;
+                        return { ...item, ...update, updatedAt: new Date().toISOString() };
+                    }
+                    return item;
+                 });
+                 if (count > 0) dbDirty = true;
+                 return count;
+            },
+            remove: (collection, query) => {
+                if (!localDb[collection]) return 0;
+                const initialLen = localDb[collection].length;
+                localDb[collection] = localDb[collection].filter(item => {
+                    return !Object.keys(query).every(key => item[key] === query[key]);
+                });
+                if (localDb[collection].length !== initialLen) dbDirty = true;
+                return initialLen - localDb[collection].length;
+            }
+        };
+
+        const modelsMap = {};
+        models.forEach(m => {
+            try { modelsMap[m.name] = new Function(m.code)(); } catch(e){}
+        });
+
+        // 2. Prepare Socket Mock
+        const socketMessages = [];
+        const socketMock = {
+            id: uuidv4(),
+            send: (msg) => socketMessages.push(msg),
+            join: (room) => console.log(`Joined room: ${room}`),
+            leave: (room) => console.log(`Left room: ${room}`)
+        };
+
+        // 3. Compile User Code: "return (event, socket, context) => { ... }"
+        const factory = new Function(api.serviceCode || api.code);
+        const handler = factory(); // Should return the handler function
+
+        if (typeof handler !== 'function') {
+            throw new Error("WebSocket Logic must return a function: (event, socket, context) => { ... }");
+        }
+
+        // 4. Execute Handler
+        const event = { type: eventType, payload, timestamp: new Date() };
+        const context = { db: dbInterface, models: modelsMap };
+        
+        await Promise.resolve(handler(event, socketMock, context));
+
+        if (dbDirty) {
+            setDbData(localDb);
+        }
+
+        // Return messages sent by the server during this event
+        return { messages: socketMessages };
+
+    } catch (e) {
+        return { error: e.message };
+    }
+  };
+
   const runSql = (query) => {
       // Execute against current dbData state
       // Note: This modifies dbData in place if INSERT/UPDATE, so we need to set state
@@ -574,6 +668,7 @@ export const ApiProvider = ({ children }) => {
         saveDatabase,
         deleteDatabase,
         executeDbServiceMethod,
+        executeWebSocketEvent,
         runSql
     }}>
         {children}
