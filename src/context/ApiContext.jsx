@@ -13,11 +13,6 @@ export const ApiProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : [];
   });
 
-  const [logs, setLogs] = useState(() => {
-    const saved = localStorage.getItem('api-builder-logs');
-    return saved ? JSON.parse(saved) : [];
-  });
-
   const [utils, setUtils] = useState(() => {
     const saved = localStorage.getItem('api-builder-utils');
     return saved ? JSON.parse(saved) : [];
@@ -44,10 +39,6 @@ export const ApiProvider = ({ children }) => {
   }, [apis]);
 
   useEffect(() => {
-    localStorage.setItem('api-builder-logs', JSON.stringify(logs));
-  }, [logs]);
-
-  useEffect(() => {
     localStorage.setItem('api-builder-utils', JSON.stringify(utils));
   }, [utils]);
 
@@ -63,16 +54,25 @@ export const ApiProvider = ({ children }) => {
     localStorage.setItem('api-builder-databases', JSON.stringify(databases));
   }, [databases]);
 
-  const addLog = (type, message, details = null, apiId = null) => {
+  const addLog = (type, message, details = null, sourceId = null) => {
     const newLog = {
         id: uuidv4(),
         timestamp: new Date().toISOString(),
-        type, // 'success', 'error', 'info'
+        level: type, // 'success', 'error', 'info'
         message,
         details,
-        apiId
+        sourceId
     };
-    setLogs(prev => [newLog, ...prev].slice(0, 100)); // Keep last 100 logs
+    
+    setDbData(prev => {
+        const logs = prev.sys_logs || [];
+        // Keep logs capped at 1000 for performance if needed, but for now let's just append
+        // Actually, prepend is better for default viewing "latest first" if we just dump array
+        // But SQL queries usually sort by timestamp.
+        // Let's prepend to match previous behavior for simple array access.
+        const updatedLogs = [newLog, ...logs].slice(0, 200); 
+        return { ...prev, sys_logs: updatedLogs };
+    });
   };
 
   const saveApi = (apiData) => {
@@ -580,10 +580,13 @@ export const ApiProvider = ({ children }) => {
             setDbData(localDb);
         }
 
+        addLog('info', `WebSocket Event: ${eventType}`, { payload, messages: socketMessages }, apiId);
+
         // Return messages sent by the server during this event
         return { messages: socketMessages };
 
     } catch (e) {
+        addLog('error', `WebSocket Event Failed: ${eventType}`, { error: e.message }, apiId);
         return { error: e.message };
     }
   };
@@ -648,7 +651,7 @@ export const ApiProvider = ({ children }) => {
   return (
     <ApiContext.Provider value={{
         apis,
-        logs,
+        // logs removed, access via runSql on sys_logs
         saveApi,
         deleteApi,
         executeApi,

@@ -31,15 +31,15 @@ const Sidebar = ({ selection, onSelect }) => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
 
+  const [modalMode, setModalMode] = useState('api');
+
   const handleCreateNew = () => {
     if (activeTab === 'apis') {
+        setModalMode('api');
         setIsModalOpen(true);
     } else if (activeTab === 'utils') {
-        saveUtil({
-            name: 'newUtil',
-            code: "return (data) => {\n  console.log('Util called', data);\n  return data;\n};",
-            description: 'Utility description...'
-        });
+        setModalMode('util');
+        setIsModalOpen(true);
     } else if (activeTab === 'models') {
         saveModel({
             name: 'NewModel',
@@ -58,7 +58,68 @@ const Sidebar = ({ selection, onSelect }) => {
 
   const handleModalSelect = (type) => {
       setIsModalOpen(false);
-      // Default Templates based on type
+
+      if (activeTab === 'utils') {
+          let newUtil = {
+              name: type === 'custom' ? 'newUtil' : `my${type.charAt(0).toUpperCase() + type.slice(1).replace('-', '')}`,
+              description: `Utility for ${type}`,
+              code: ''
+          };
+
+          if (type === 's3') {
+              newUtil.code = `// S3 Mock Utility
+return async (action, bucket, key, body) => {
+    if (action === 'put') {
+        // Simulate S3 Put
+        db.insert('s3_buckets', { bucket, key, body });
+        return { message: 'File uploaded', eTag: 'mock-etag' };
+    } else if (action === 'get') {
+        // Simulate S3 Get
+        const file = db.findOne('s3_buckets', { bucket, key });
+        return file ? file.body : { error: 'File not found' };
+    }
+    return { error: 'Invalid action' };
+};`;
+          } else if (type === 'kafka') {
+              newUtil.code = `// Kafka Publisher Mock
+return async (topic, message) => {
+    console.log(\`[Kafka] Publishing to \${topic}: \`, message);
+    db.insert('kafka_stream', { topic, message, timestamp: new Date() });
+    return { offset: Date.now(), partition: 0 };
+};`;
+          } else if (type === 'http-client') {
+               newUtil.code = `// HTTP Client
+return async (method, url, body) => {
+    console.log(\`[HTTP] \${method} \${url}\`);
+    try {
+        const res = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: body ? JSON.stringify(body) : undefined
+        });
+        return await res.json();
+    } catch (e) {
+        return { error: e.message };
+    }
+};`;
+          } else if (type === 'jwt') {
+               newUtil.code = `// JWT Mock
+return (action, payload) => {
+    if (action === 'sign') {
+        return 'mock-jwt-token.' + btoa(JSON.stringify(payload));
+    } else if (action === 'verify') {
+        // Mock verification
+        return payload.startsWith('mock-jwt-token');
+    }
+};`;
+          } else {
+              newUtil.code = `return (data) => {\n  console.log('Util called', data);\n  return data;\n};`;
+          }
+          saveUtil(newUtil);
+          return;
+      }
+
+      // Default Templates based on type (API)
       let newApi = {
           name: 'New Asset',
           type: 'rest', // internal type identifier for context
@@ -125,7 +186,7 @@ const Sidebar = ({ selection, onSelect }) => {
         </button>
       </div>
 
-      <CreateModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSelect={handleModalSelect} />
+      <CreateModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSelect={handleModalSelect} mode={modalMode} />
 
       <div style={{ padding: '0.5rem 1rem' }}>
         <div style={{ position: 'relative' }}>

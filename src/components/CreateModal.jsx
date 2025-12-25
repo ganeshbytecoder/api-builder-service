@@ -1,9 +1,9 @@
-import { Activity, Cpu, Database, Globe, Signal, X, Zap } from 'lucide-react';
+import { Activity, Cloud, Code, Cpu, Database, Globe, Key, Signal, X, Zap } from 'lucide-react';
 
-const CreateModal = ({ isOpen, onClose, onSelect }) => {
+const CreateModal = ({ isOpen, onClose, onSelect, mode = 'api' }) => {
   if (!isOpen) return null;
 
-  const options = [
+  const apiOptions = [
     { type: 'http', label: 'HTTP', icon: Globe, description: 'RESTful API endpoints', color: '#60a5fa' },
     { type: 'graphql', label: 'GraphQL', icon: Database, description: 'Flexible query language', color: '#e879f9' },
     { type: 'websocket', label: 'WebSocket', icon: Activity, description: 'Real-time bidirectional', color: '#fca5a5' },
@@ -11,6 +11,16 @@ const CreateModal = ({ isOpen, onClose, onSelect }) => {
     { type: 'grpc', label: 'gRPC', icon: Cpu, description: 'High performance RPC', color: '#34d399' },
     { type: 'mqtt', label: 'MQTT', icon: Signal, description: 'IoT messaging protocol', color: '#a78bfa' },
   ];
+
+  const utilOptions = [
+    { type: 's3', label: 'S3 Bucket', icon: Cloud, description: 'File Storage Simulation', color: '#3b82f6' },
+    { type: 'kafka', label: 'Kafka', icon: Zap, description: 'Message Pub/Sub', color: '#f59e0b' },
+    { type: 'http-client', label: 'HTTP Client', icon: Globe, description: 'External API Requests', color: '#10b981' },
+    { type: 'jwt', label: 'JWT Auth', icon: Key, description: 'Token Sign/Verify', color: '#8b5cf6' },
+    { type: 'custom', label: 'Custom FN', icon: Code, description: 'Custom Logic', color: '#64748b' },
+  ];
+
+  const options = mode === 'api' ? apiOptions : utilOptions;
 
   return (
     <div style={{
@@ -28,7 +38,7 @@ const CreateModal = ({ isOpen, onClose, onSelect }) => {
         animation: 'fadeIn 0.2s ease-out'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Create New Asset</h2>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Create New {mode === 'api' ? 'Asset' : 'Utility'}</h2>
           <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <X size={24} />
           </button>

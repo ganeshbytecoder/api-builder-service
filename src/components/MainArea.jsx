@@ -27,6 +27,92 @@ const MainArea = ({ selection }) => {
   return <ApiDetails key={selection.id} apiId={selection.id} />;
 };
 
+const LogExplorer = ({ contextId }) => {
+    const { runSql } = useApi();
+    const [query, setQuery] = useState(`SELECT * FROM sys_logs WHERE sourceId = '${contextId}'`);
+    const [logs, setLogs] = useState([]);
+    const [autoRefresh, setAutoRefresh] = useState(true);
+
+    const fetchLogs = () => {
+        const res = runSql(query);
+        if (Array.isArray(res)) {
+            setLogs(res);
+        } else {
+            console.error("Log query failed", res);
+            setLogs([]);
+        }
+    };
+
+    useEffect(() => {
+        fetchLogs();
+        if (autoRefresh) {
+            const interval = setInterval(fetchLogs, 2000);
+            return () => clearInterval(interval);
+        }
+    }, [query, autoRefresh]);
+
+    const handleFilter = (type) => {
+        if (type === 'error') {
+            setQuery(`SELECT * FROM sys_logs WHERE sourceId = '${contextId}' AND level = 'error'`);
+        } else if (type === 'all') {
+             setQuery(`SELECT * FROM sys_logs WHERE sourceId = '${contextId}'`);
+        }
+    };
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input 
+                    type="text" 
+                    value={query} 
+                    onChange={(e) => setQuery(e.target.value)} 
+                    style={{ flex: 1, padding: '0.5rem', fontFamily: 'monospace', fontSize: '0.8rem', backgroundColor: '#000', color: '#0f0', border: '1px solid var(--border-color)', borderRadius: '0.25rem' }} 
+                />
+                <button className="btn-ghost" onClick={fetchLogs}><Play size={14}/></button>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, alignSelf: 'center', color: 'var(--text-secondary)' }}>FILTERS:</span>
+                <button className="badge" onClick={() => handleFilter('all')} style={{ cursor: 'pointer' }}>ALL</button>
+                <button className="badge badge-delete" onClick={() => handleFilter('error')} style={{ cursor: 'pointer' }}>ERRORS</button>
+                <div style={{ flex: 1 }}></div>
+                <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                    <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} /> Auto-Refresh
+                </label>
+            </div>
+            <div style={{ flex: 1, overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: '0.25rem', backgroundColor: '#111' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', fontFamily: 'monospace' }}>
+                    <thead style={{ position: 'sticky', top: 0, backgroundColor: '#222' }}>
+                        <tr>
+                            <th style={{ padding: '0.5rem', textAlign: 'left' }}>Time</th>
+                            <th style={{ padding: '0.5rem', textAlign: 'left' }}>Level</th>
+                            <th style={{ padding: '0.5rem', textAlign: 'left' }}>Message</th>
+                            <th style={{ padding: '0.5rem', textAlign: 'left' }}>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {logs.map((log, i) => (
+                            <tr key={i} style={{ borderBottom: '1px solid #333' }}>
+                                <td style={{ padding: '0.5rem', color: '#888', whiteSpace: 'nowrap' }}>{new Date(log.timestamp).toLocaleTimeString()}</td>
+                                <td style={{ padding: '0.5rem' }}>
+                                    <span style={{ 
+                                        color: log.level === 'error' ? '#ef4444' : log.level === 'success' ? '#10b981' : '#3b82f6',
+                                        fontWeight: 'bold', textTransform: 'uppercase', fontSize: '0.7rem'
+                                    }}>{log.level}</span>
+                                </td>
+                                <td style={{ padding: '0.5rem', color: '#eee' }}>{log.message}</td>
+                                <td style={{ padding: '0.5rem', color: '#aaa', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {log.details ? JSON.stringify(log.details) : '-'}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+                {logs.length === 0 && <div style={{ padding: '2rem', textAlign: 'center', color: '#555' }}>No logs found</div>}
+            </div>
+        </div>
+    );
+};
+
 const WsTestPanel = ({ api, logs, setLogs }) => {
     const { executeWebSocketEvent } = useApi();
     const [isConnected, setIsConnected] = useState(false);
@@ -363,6 +449,12 @@ const DbDetails = ({ dbId }) => {
                   </div>
                 )}
 
+
+                {/* LOGS TAB */}
+                {activeTab === 'logs' && (
+                    <LogExplorer contextId={dbId} />
+                )}
+
                 {/* SETTINGS TAB */}
                 {activeTab === 'settings' && (
                     <div className="premium-card" style={{ margin: '1rem', padding: '1rem' }}>
@@ -549,19 +641,7 @@ const UtilDetails = ({ utilId }) => {
                 )}
 
                 {activeTab === 'logs' && (
-                  <div>
-                    <h3>Activity Logs</h3>
-                    {logs.filter(l => l.apiId === util.id).map(log => (
-                      <div key={log.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0' }}>
-                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                           <span className={`badge badge-${log.type === 'error' ? 'delete' : log.type === 'success' ? 'post' : 'get'}`}>{log.type}</span>
-                           <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                         </div>
-                         <p style={{ marginTop: '0.25rem' }}>{log.message}</p>
-                         {log.details && <pre style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{JSON.stringify(log.details)}</pre>}
-                      </div>
-                    ))}
-                  </div>
+                  <LogExplorer contextId={util.id} />
                 )}
             </div>
         </div>
@@ -769,19 +849,7 @@ const ApiDetails = ({ apiId }) => {
                  
                  {/* LOGS TAB */}
                  {activeTab === 'logs' && (
-                      <div>
-                        <h3>Activity Logs</h3>
-                        {logs.filter(l => l.apiId === api.id).map(log => (
-                          <div key={log.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0' }}>
-                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                               <span className={`badge badge-${log.type === 'error' ? 'delete' : log.type === 'success' ? 'post' : 'get'}`}>{log.type}</span>
-                               <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                             </div>
-                             <p style={{ marginTop: '0.25rem' }}>{log.message}</p>
-                             {log.details && <pre style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{JSON.stringify(log.details)}</pre>}
-                          </div>
-                        ))}
-                      </div>
+                      <LogExplorer contextId={db.id} />
                  )}
                  
                  {/* SETTINGS TAB */}
