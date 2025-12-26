@@ -166,6 +166,16 @@ return async (userId, title, body) => {
           newApi.method = 'POST';
           newApi.path = '/graphql';
           newApi.body = '{\n  "query": "query { hello }"\n}';
+      } else if (type === 'kafka-consumer') {
+          newApi.name = 'New Kafka Consumer';
+          newApi.protocol = 'kafka';
+          newApi.path = 'my-topic';
+          newApi.serviceCode = '// Kafka Consumer Logic\n// event: { topic, message: { key, value, headers } }\nreturn async (event, context) => {\n  const { db } = context;\n  console.log(`[Kafka] Received on ${event.topic}:`, event.message?.value || event);\n  // Simulate processing\n  db.insert("kafka_processed", { topic: event.topic, value: event.message?.value || event, processedAt: new Date() });\n  return { status: "consumed" };\n};';
+      } else if (type === 'mcp-server') {
+          newApi.name = 'New MCP Server';
+          newApi.protocol = 'mcp';
+          newApi.path = '/mcp';
+          newApi.serviceCode = '// MCP Server Logic\n// Request: { method: "listTools"|"callTool"|"listResources"|"readResource", params: any }\nreturn async (request, context) => {\n  const { method, params } = request;\n  \n  if (method === "listTools") {\n      return {\n          tools: [\n              { \n                  name: "calculate_sum", \n                  description: "Adds two numbers", \n                  inputSchema: { type: "object", properties: { a: { type: "number"}, b: { type: "number"} } } \n              }\n          ]\n      };\n  }\n  \n  if (method === "callTool") {\n      if (params.name === "calculate_sum") {\n          const sum = Number(params.arguments.a) + Number(params.arguments.b);\n          return { content: [{ type: "text", text: String(sum) }] };\n      }\n      throw new Error("Tool not found");\n  }\n  \n  if (method === "listResources") {\n      return { resources: [{ uri: "file:///logs/system.log", name: "System Log" }] };\n  }\n  \n  if (method === "readResource") {\n      return { contents: [{ uri: params.uri, text: "System is running..." }] };\n  }\n  \n  throw new Error("Method not supported");\n};';
       }
 
       saveApi(newApi);

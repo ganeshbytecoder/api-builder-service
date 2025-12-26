@@ -1,4 +1,4 @@
-import { Activity, Bell, Cloud, Code, Cpu, Database, Globe, Key, Mail, MessageCircle, MessageSquare, Signal, X, Zap } from 'lucide-react';
+import { Activity, Bell, Cloud, Code, Cpu, Database, Globe, Key, Mail, MessageCircle, MessageSquare, Radio, Server, Signal, X, Zap } from 'lucide-react';
 
 const CreateModal = ({ isOpen, onClose, onSelect, mode = 'api' }) => {
   if (!isOpen) return null;
@@ -10,6 +10,8 @@ const CreateModal = ({ isOpen, onClose, onSelect, mode = 'api' }) => {
     { type: 'socketio', label: 'Socket.IO', icon: Zap, description: 'Event-based communication', color: '#fbbf24' },
     { type: 'grpc', label: 'gRPC', icon: Cpu, description: 'High performance RPC', color: '#34d399' },
     { type: 'mqtt', label: 'MQTT', icon: Signal, description: 'IoT messaging protocol', color: '#a78bfa' },
+    { type: 'kafka-consumer', label: 'Kafka Cons', icon: Radio, description: 'Consume Topics', color: '#ea580c' },
+    { type: 'mcp-server', label: 'MCP Server', icon: Server, description: 'Model Context Protocol', color: '#14b8a6' },
   ];
 
   const utilOptions = [
