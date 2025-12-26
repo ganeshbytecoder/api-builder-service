@@ -1,4 +1,4 @@
-import { Cpu, Play, Save, Settings, Trash2 } from 'lucide-react';
+import { Cpu, Play, Plus, Save, Settings, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../context/ApiContext';
 
@@ -25,6 +25,97 @@ const MainArea = ({ selection }) => {
   }
 
   return <ApiDetails key={selection.id} apiId={selection.id} />;
+};
+
+const KeyValueEditor = ({ items, onChange, title }) => {
+    // items: { [key]: value } or Array? Let's use Object for storage but Array for editing to handle focus
+    // actually storage in ApiContext is easier as Object? or Array of objects?
+    // User plan said: Array of { key, value }
+    // Let's assume input `items` is object, we convert to array for editing
+    
+    const entries = Object.entries(items || {});
+    if (entries.length === 0) entries.push(['', '']);
+
+    const handleChange = (index, field, value) => {
+        const newEntries = [...entries];
+        newEntries[index][field === 'key' ? 0 : 1] = value;
+        
+        // Convert back to object
+        const newItems = {};
+        newEntries.forEach(([k, v]) => {
+            if (k) newItems[k] = v;
+        });
+        onChange(newItems);
+    };
+
+    const handleAdd = () => {
+         // This is tricky with Object-based storage if we want empty rows.
+         // Let's stick to the parent component managing state or just simple "add row" logic
+         // For a simple key-value editor, let's just use a textarea for JSON or a simple list
+         // Let's try a simple list of inputs
+    };
+    
+    // Simpler approach: Just render inputs and have an "Add" button
+    const [rows, setRows] = useState(() => {
+        const initial = Object.entries(items || {}).map(([key, value]) => ({ key, value, id: Math.random() }));
+        return initial.length ? initial : [{ key: '', value: '', id: Math.random() }];
+    });
+    
+    useEffect(() => {
+        // Sync back when rows change
+        const check = {};
+        rows.forEach(r => { if(r.key) check[r.key] = r.value });
+        // Only trigger if different to avoid loop? 
+        // actually we should trigger onChange only on user interaction
+    }, [rows]);
+
+    const updateRow = (id, field, value) => {
+        const newRows = rows.map(r => r.id === id ? { ...r, [field]: value } : r);
+        setRows(newRows);
+        
+        const newItems = {};
+        newRows.forEach(r => { if(r.key) newItems[r.key] = r.value });
+        onChange(newItems);
+    };
+
+    const addRow = () => {
+        setRows([...rows, { key: '', value: '', id: Math.random() }]);
+    };
+    
+    const removeRow = (id) => {
+        const newRows = rows.filter(r => r.id !== id);
+        setRows(newRows);
+        
+        const newItems = {};
+        newRows.forEach(r => { if(r.key) newItems[r.key] = r.value });
+        onChange(newItems);
+    };
+
+    return (
+        <div style={{ marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>{title}</label>
+                <button className="btn-ghost" onClick={addRow} style={{ padding: '0.25rem' }}><Plus size={14} /></button>
+            </div>
+            {rows.map((row) => (
+                <div key={row.id} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}>
+                    <input 
+                        placeholder="Key"
+                        value={row.key} 
+                        onChange={e => updateRow(row.id, 'key', e.target.value)}
+                        style={{ flex: 1, padding: '0.25rem 0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '0.25rem', fontSize: '0.8rem' }}
+                    />
+                    <input 
+                        placeholder="Value"
+                        value={row.value}
+                        onChange={e => updateRow(row.id, 'value', e.target.value)}
+                        style={{ flex: 1, padding: '0.25rem 0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '0.25rem', fontSize: '0.8rem' }}
+                    />
+                    <button className="btn-ghost" onClick={() => removeRow(row.id)} style={{ color: 'var(--error)' }}><Trash2 size={14} /></button>
+                </div>
+            ))}
+        </div>
+    );
 };
 
 const LogExplorer = ({ contextId }) => {
@@ -735,7 +826,7 @@ const ApiDetails = ({ apiId }) => {
     setLoading(true);
     setResponse(null);
     try {
-        const res = await executeApi(api.id);
+        const res = await executeApi(api.id, { headers: runHeaders, params: runParams, body: runBody });
         setResponse(res);
     } catch (e) {
         setResponse({ error: e.message });
@@ -743,6 +834,18 @@ const ApiDetails = ({ apiId }) => {
         setLoading(false);
     }
   };
+  
+  // Local state for run-time overrides
+  const [runHeaders, setRunHeaders] = useState({});
+  const [runParams, setRunParams] = useState({});
+  const [runBody, setRunBody] = useState('');
+
+  useEffect(() => {
+    // Initialize run params from defaults
+    if (api && api.params) setRunParams(api.params);
+    if (api && api.headers) setRunHeaders(api.headers);
+    if (api && api.body) setRunBody(api.body);
+  }, [api]);
   
   const handleWsConnect = () => {
       setWsStatus('connected');
@@ -796,7 +899,7 @@ const ApiDetails = ({ apiId }) => {
                 <button className="btn-primary" onClick={handleRun} disabled={loading}><Play size={16} /></button>
             </div>
             <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0 1rem', display: 'flex', gap: '1rem' }}>
-                {['code', 'test', 'logs', 'settings'].map(tab => (
+                {['code', 'params', 'test', 'logs', 'settings'].map(tab => (
                 <button key={tab} onClick={() => setActiveTab(tab)} style={{ padding: '0.75rem 0', borderBottom: activeTab === tab ? '2px solid var(--accent-color)' : '2px solid transparent', color: activeTab === tab ? 'var(--accent-color)' : 'var(--text-secondary)', textTransform: 'capitalize', fontWeight: 500 }}>
                     {tab}
                 </button>
@@ -805,12 +908,59 @@ const ApiDetails = ({ apiId }) => {
             <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
                  {activeTab === 'code' && (
                     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Service Code (return response object)</p>
-                        <textarea value={api.serviceCode || api.code} onChange={(e) => handleChange('serviceCode', e.target.value)} style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre' }} />
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                            <p style={{ color: 'var(--text-secondary)' }}>Service Code ({api.language || 'javascript'})</p>
+                            <select 
+                                value={api.language || 'javascript'} 
+                                onChange={(e) => handleChange('language', e.target.value)}
+                                style={{ padding: '0.25rem', borderRadius: '0.25rem', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}
+                            >
+                                <option value="javascript">JavaScript</option>
+                                <option value="python">Python</option>
+                            </select>
+                        </div>
+                        <textarea 
+                            value={api.serviceCode || api.code} 
+                            onChange={(e) => handleChange('serviceCode', e.target.value)} 
+                            style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.875rem', lineHeight: '1.5', padding: '1rem', whiteSpace: 'pre', backgroundColor: '#1e1e1e', color: '#d4d4d4', border: '1px solid var(--border-color)', borderRadius: '0.25rem' }} 
+                            spellCheck="false"
+                        />
                     </div>
                  )}
-                 {activeTab === 'test' && (
+                 {activeTab === 'params' && (
+                    <div style={{ padding: '1rem', maxWidth: '600px' }}>
+                        <h3 style={{ marginBottom: '1rem' }}>Default Parameters & Headers</h3>
+                        <KeyValueEditor title="Default Params" items={api.params} onChange={(val) => handleChange('params', val)} />
+                        <KeyValueEditor title="Default Headers" items={api.headers} onChange={(val) => handleChange('headers', val)} />
+                        
+                        <div style={{ marginTop: '1rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>Default Body (JSON)</label>
+                            <textarea 
+                                value={api.body || ''} 
+                                onChange={(e) => handleChange('body', e.target.value)}
+                                style={{ width: '100%', minHeight: '150px', padding: '0.5rem', fontFamily: 'monospace', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '0.25rem' }} 
+                                placeholder="{}"
+                            />
+                        </div>
+                    </div>
+                 )}
+                  {activeTab === 'test' && (
                     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '1rem' }}>
+                        <div className="premium-card" style={{ padding: '1rem' }}>
+                            <h3 style={{ marginBottom: '1rem' }}>Request Override</h3>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                                <KeyValueEditor title="Params Override" items={runParams} onChange={setRunParams} />
+                                <KeyValueEditor title="Headers Override" items={runHeaders} onChange={setRunHeaders} />
+                            </div>
+                            <div style={{ marginTop: '1rem' }}>
+                                <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>Body Override (JSON)</label>
+                                <textarea 
+                                    value={runBody}
+                                    onChange={(e) => setRunBody(e.target.value)}
+                                    style={{ width: '100%', minHeight: '100px', padding: '0.5rem', fontFamily: 'monospace', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '0.25rem' }} 
+                                />
+                            </div>
+                        </div>
                         <button className="btn-primary" onClick={handleRun} disabled={loading} style={{ alignSelf: 'flex-start' }}><Play size={16} style={{ marginRight: '0.25rem' }} /> Run Request</button>
                         {response && <div className="premium-card" style={{ padding: '1rem', flex: 1, overflow: 'auto' }}><pre style={{ fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>{JSON.stringify(response, null, 2)}</pre></div>}
                     </div>

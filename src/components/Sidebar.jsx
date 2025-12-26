@@ -1,7 +1,8 @@
-import { Activity, Database, FileJson, Plus, Search } from 'lucide-react';
+import { Activity, Download, Key, Plus, Search, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../context/ApiContext';
 import CreateModal from './CreateModal';
+import EnvVarsModal from './EnvVarsModal';
 
 const Sidebar = ({ selection, onSelect }) => {
   const { apis, utils, models, dbData, databases, saveApi, saveUtil, saveModel, saveDatabase, createCollection, exportData, importData } = useApi();
@@ -32,6 +33,7 @@ const Sidebar = ({ selection, onSelect }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const [modalMode, setModalMode] = useState('api');
+  const [isEnvModalOpen, setIsEnvModalOpen] = useState(false);
 
   const handleCreateNew = () => {
     if (activeTab === 'apis') {
@@ -151,10 +153,11 @@ return async (userId, title, body) => {
       let newApi = {
           name: 'New Asset',
           type: 'rest', // internal type identifier for context
+          language: 'python',
           protocol: type,
           method: 'GET',
           path: '/endpoint',
-          serviceCode: '// API Logic\nreturn { message: "Hello World" };'
+          serviceCode: '# API Logic\n# Available: context, headers, params, db, utils, models\nreturn { "message": "Hello from Python" }'
       };
 
       if (type === 'websocket') {
@@ -327,15 +330,27 @@ return async (userId, title, body) => {
         ))}
       </div>
 
-      <div style={{ padding: '1rem', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '0.5rem' }}>
-        <button className="btn-ghost" title="Export Data" onClick={exportData}>
-          <FileJson size={18} />
-        </button>
-        <label className="btn-ghost" title="Import Data" style={{ cursor: 'pointer' }}>
-          <Database size={18} />
-          <input type="file" style={{ display: 'none' }} onChange={handleFileUpload} accept=".json" />
-        </label>
+      <div style={{ padding: '1rem', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '0.5rem', justifyContent: 'space-between' }}>
+        <button className="btn-ghost" title="Environment Variables" onClick={() => setIsEnvModalOpen(true)}>
+            <Key size={18} />
+        </button>  
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button className="btn-ghost" title="Export Data" onClick={exportData}>
+              <Download size={18} />
+            </button>
+            <label className="btn-ghost" title="Import Data" style={{ cursor: 'pointer' }}>
+              <Upload size={18} />
+              <input type="file" style={{ display: 'none' }} onChange={handleFileUpload} accept=".json" />
+            </label>
+        </div>
       </div>
+
+      {isEnvModalOpen && (
+        <EnvVarsModal 
+            isOpen={isEnvModalOpen}
+            onClose={() => setIsEnvModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

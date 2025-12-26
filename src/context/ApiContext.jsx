@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
+import { executePython, initPython } from '../utils/pythonEngine';
 import { executeSql } from '../utils/sqlEngine';
 
 const ApiContext = createContext();
@@ -33,6 +34,11 @@ export const ApiProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [envVars, setEnvVars] = useState(() => {
+    const saved = localStorage.getItem('api-builder-env');
+    return saved ? JSON.parse(saved) : {};
+  });
+
   // Persist Data
   useEffect(() => {
     localStorage.setItem('api-builder-data', JSON.stringify(apis));
@@ -53,6 +59,15 @@ export const ApiProvider = ({ children }) => {
   useEffect(() => {
     localStorage.setItem('api-builder-databases', JSON.stringify(databases));
   }, [databases]);
+
+  useEffect(() => {
+    localStorage.setItem('api-builder-env', JSON.stringify(envVars));
+  }, [envVars]);
+
+  // Init Python Logic
+  useEffect(() => {
+    initPython();
+  }, []);
 
   const addLog = (type, message, details = null, sourceId = null) => {
     const newLog = {
@@ -177,6 +192,17 @@ export const ApiProvider = ({ children }) => {
     addLog('info', `Deleted Database: ${db ? db.name : id}`);
   };
 
+  const saveEnvVar = (key, value) => {
+    setEnvVars(prev => ({ ...prev, [key]: value }));
+    addLog('info', `Set Env Var: ${key}`);
+  };
+
+  const deleteEnvVar = (key) => {
+    const { [key]: _, ...rest } = envVars;
+    setEnvVars(rest);
+    addLog('info', `Deleted Env Var: ${key}`);
+  };
+
   const executeApi = async (id, context = {}) => {
     const api = apis.find(a => a.id === id);
     if (!api) return { error: 'API not found' };
@@ -234,6 +260,7 @@ export const ApiProvider = ({ children }) => {
         const modelsMap = {};
         models.forEach(m => {
             try {
+                // Models currently JS only, but can be passed to Python as Dicts
                 const factory = new Function(m.code);
                 modelsMap[m.name] = factory();
             } catch (err) {
@@ -246,17 +273,13 @@ export const ApiProvider = ({ children }) => {
         const dbsMap = {};
         databases.forEach(d => {
             try {
-                // DB Connection: "return class UserDB { constructor(driver) { ... } }"
                 const factory = new Function(d.code);
                 const ClassDef = factory();
                 
-                // Determine driver based on type
                 let driver = null;
                 if (d.type === 'mock') {
                     driver = dbInterface;
                 } else {
-                    // Future: Add other drivers (postgres, mysql, etc.)
-                    // driver = new PostgresClient(d.config);
                     console.warn(`Driver for type ${d.type} not implemented`);
                 }
 
@@ -267,13 +290,12 @@ export const ApiProvider = ({ children }) => {
             }
         });
 
-        // 4. Load Utils (Inject DB, Models, DBS)
+        // 4. Load Utils
         const utilsMap = {};
         utils.forEach(u => {
              try {
-                // Inject db and models into Util factory scope
-                // Util code: "return (args) => { db.find(...) }"
-                // We pass dbs as well so utils use Repos
+                // Utils JS only for now, pass as callable to Python?
+                // Python calling JS functions is supported by Pyodide
                 const factory = new Function('db', 'models', 'dbs', u.code);
                 utilsMap[u.name] = factory(dbInterface, modelsMap, dbsMap);
             } catch (err) {
@@ -292,16 +314,39 @@ export const ApiProvider = ({ children }) => {
         } : a));
 
         // 5. Exec API
-        const func = new Function('context', `
-            const { utils, models, db, dbs } = context;
-            try {
-                ${api.serviceCode}
-            } catch (e) {
-                return { error: e.message, stack: e.stack };
-            }
-        `);
-        
-        const result = await Promise.resolve(func({ ...context, utils: utilsMap, models: modelsMap, db: dbInterface, dbs: dbsMap }));
+        let result;
+        const executionContext = { 
+            ...context, 
+            utils: utilsMap, 
+            models: modelsMap, 
+            db: dbInterface, 
+            dbs: dbsMap,
+            // Add Headers and Params to context
+            headers: api.headers || {}, // Passed from UI or Postman-like interface
+            params: api.params || {},
+            body: api.body ? JSON.parse(api.body) : {}, // Default body
+            env: envVars // Pass environment variables
+        };
+
+        // Allow overriding params/headers/body from run context
+        if (context.headers) executionContext.headers = context.headers;
+        if (context.params) executionContext.params = context.params;
+        if (context.body) executionContext.body = typeof context.body === 'string' ? JSON.parse(context.body) : context.body;
+
+        if (api.language === 'python') {
+            result = await executePython(api.serviceCode, executionContext);
+        } else {
+            // Legacy JS
+            const func = new Function('context', `
+                const { utils, models, db, dbs, headers, params, body } = context;
+                try {
+                    ${api.serviceCode}
+                } catch (e) {
+                    return { error: e.message, stack: e.stack };
+                }
+            `);
+            result = await Promise.resolve(func(executionContext));
+        }
         
         if (dbDirty) {
             setDbData(localDb);
@@ -638,6 +683,7 @@ export const ApiProvider = ({ children }) => {
             if (data.models) setModels(data.models);
             if (data.dbData) setDbData(data.dbData);
             if (data.databases) setDatabases(data.databases);
+            if (data.envVars) setEnvVars(data.envVars);
             addLog('success', 'Imported Data successfully');
         } else {
             throw new Error('Invalid format');
@@ -672,7 +718,10 @@ export const ApiProvider = ({ children }) => {
         deleteDatabase,
         executeDbServiceMethod,
         executeWebSocketEvent,
-        runSql
+        runSql,
+        envVars,
+        saveEnvVar,
+        deleteEnvVar
     }}>
         {children}
     </ApiContext.Provider>
